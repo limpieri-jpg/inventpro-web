@@ -31,7 +31,7 @@ export async function callAI({ messages, max_tokens = 1500, model = MODEL }) {
       'Authorization': 'Bearer ' + session.access_token,
       'apikey':        import.meta.env.VITE_SUPABASE_ANON_KEY,
     },
-    body: JSON.stringify({ model, max_tokens, messages }),
+    body: JSON.stringify({ model, max_tokens, messages, thinking: { type: 'between_tools' } }),
   })
 
   if (!res.ok) {
@@ -40,7 +40,7 @@ export async function callAI({ messages, max_tokens = 1500, model = MODEL }) {
   }
 
   const data = await res.json()
-  const text = data.content?.[0]?.text || ''
+  const text = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('')
   if (!text) throw new Error('Risposta AI vuota')
   return text
 }
