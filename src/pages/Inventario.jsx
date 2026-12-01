@@ -124,7 +124,7 @@ ${datiNoti ? 'Dati già noti:\n'+datiNoti : ''}
 Rispondi SOLO con JSON valido (no markdown, no commenti):
 {
   "tipologia_siecic": "BENE MOBILE|BENE MOBILE REGISTRATO|BENE IMMOBILE|CREDITO|PARTECIPAZIONE|BENE IMMATERIALE|AZIENDA/RAMO D'AZIENDA|ALTRO",
-  "sottocategoria": "sottocategoria specifica",
+  "sottocategoria": "SCEGLI ESATTAMENTE una di queste voci, in base alla tipologia_siecic scelta: BENE MOBILE = Macchinari industriali|Attrezzature|Arredi|Informatica|Elettronica|Veicoli|Materie prime|Altro; BENE MOBILE REGISTRATO = Autovettura|Autocarro|Motoveicolo|Natante|Aeromobile|Altro; BENE IMMOBILE = Fabbricato civile|Fabbricato industriale|Terreno|Altro; CREDITO = Credito commerciale|Credito tributario|Credito da revocatoria|Altro; PARTECIPAZIONE = Quota SRL|Azioni|Altro; BENE IMMATERIALE = Marchio|Brevetto|Software|Avviamento|Altro; AZIENDA/RAMO D'AZIENDA = Azienda intera|Ramo d'azienda; ALTRO = Altro",
   "desc_breve": "descrizione breve max 12 parole, tecnica e precisa",
   "desc_estesa": "descrizione dettagliata 2-3 frasi per verbale di inventario",
   "marca": "marca se visibile, stringa vuota se non visibile",
@@ -150,7 +150,7 @@ Rispondi SOLO con JSON valido (no markdown, no commenti):
         ...f,
         tipologia_siecic: json.tipologia_siecic || f.tipologia_siecic,
         codice_siecic:   json.codice_siecic   || f.codice_siecic   || '',
-        sottocategoria:   json.sottocategoria   || f.sottocategoria,
+        sottocategoria:   (SOTTOCATEGORIE[json.tipologia_siecic || f.tipologia_siecic] || []).includes(json.sottocategoria) ? json.sottocategoria : (SOTTOCATEGORIE[json.tipologia_siecic || f.tipologia_siecic] || []).includes(f.sottocategoria) ? f.sottocategoria : 'Altro',
         desc_breve:  f.desc_breve  || json.desc_breve  || '',
         desc_estesa: f.desc_estesa || json.desc_estesa || '',
         marca:       f.marca       || json.marca       || '',
