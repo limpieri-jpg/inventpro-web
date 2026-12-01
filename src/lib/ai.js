@@ -9,14 +9,14 @@
 import { supabase } from './supabase'
 
 const EDGE_URL = import.meta.env.VITE_SUPABASE_URL + '/functions/v1/super-processor'
-const MODEL    = 'claude-sonnet-4-5'
+const MODEL    = 'claude-sonnet-5-5'
 
 /**
  * Chiama il modello AI tramite Edge Function.
  * @param {object} opts
  * @param {Array}  opts.messages       — array di messaggi { role, content }
  * @param {number} [opts.max_tokens]   — default 1500
- * @param {string} [opts.model]        — default claude-sonnet-4-20250514
+ * @param {string} [opts.model]        — default claude-sonnet-5-5
  * @returns {Promise<string>}          — testo della risposta
  */
 export async function callAI({ messages, max_tokens = 1500, model = MODEL }) {
