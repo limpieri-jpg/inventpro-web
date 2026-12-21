@@ -573,12 +573,24 @@ function _intro(proc, tipo) {
 }
 
 // Clausole 3-9, nell'ordine e con i numeri del mandato originale
+// Clausola 6, parte facoltativa: si sceglie di volta in volta nella finestra del mandato
+function _recessoAnticipato(tipo) {
+  return [
+    _br(),
+    _p(_t("Qualora Pro.Ges.S. non abbia terminato l'attività di liquidazione dei beni "+tipo+" e il Cliente decidesse di recedere anticipatamente dal presente contratto, quest'ultimo si impegna fin da subito a corrispondere a Pro.Ges.S. una somma che verrà quantificata in base al lavoro effettivamente svolto sino al momento del recesso.")),
+    _p(_t("Le anticipazioni e la somma concordata tra le parti saranno corrisposte dal Cliente entro 20 giorni dall'emissione della fattura.")),
+  ]
+}
+const _STOP_PUBBL = "Pro.Ges.S. non effettuerà pubblicazioni relative alla procedura sopra indicata qualora, alla data della richiesta, sussistano crediti nei confronti dell'intestatario della fattura per precedenti pubblicazioni della stessa."
+
 function _clausole(proc, dataC, servizi, compenso) {
   const nrg = (proc.num||'') + (proc.anno?'/'+proc.anno:'')
   return [
     _br(),
     _secN(3, 'DURATA'),
     _p(_t("La durata del presente contratto decorre dalla data della sua sottoscrizione sino all'espletamento dell'incarico, come sopra descritto.")),
+    _p(_t("Il Cliente ha diritto di recedere dal presente contratto, tramite comunicazione da inviarsi a mezzo PEC all'indirizzo progess@arubapec.it, solo per gravi e giustificati motivi, ovvero per gravi inadempienze da parte di Pro.Ges.S. in ordine all'espletamento del suo incarico.")),
+    _p(_t("Pro.Ges.S. ha diritto di recedere dal presente contratto prima della scadenza tramite comunicazione da inviarsi a mezzo PEC all'indirizzo "+(proc.pec||'____________________')+", qualora il Cliente non trasmetta tutta la documentazione e/o le informazioni indicate nel seguente art. 4) del presente mandato.")),
     _br(),
     _secN(4, 'OBBLIGHI DEL CLIENTE'),
     _p(_t("Il Cliente si impegna a trasmettere a Pro.Ges.S. i documenti necessari per l'espletamento dell'incarico affidato, fra cui:")),
@@ -630,7 +642,7 @@ const SIMM = [
 ]
 
 async function _genMob(proc, opts, logoB64) {
-  const { dataContratto, compenso, costoLotto, rt, servizi } = opts
+  const { dataContratto, compenso, costoLotto, rt, servizi, recesso, stopPubbl } = opts
   const nrg = (proc.num||'') + (proc.anno?'/'+proc.anno:'')
   const hasRT = rt && rt.trim() !== ''
   const sp = servizi.map(s => _blt(_t(s)))
@@ -649,19 +661,21 @@ async function _genMob(proc, opts, logoB64) {
     _p(_t('IBAN IT63J 03104 22903 000000820981')),
     _br(),
     _p([_t("Il pagamento della fattura dovrà essere effettuato entro e non oltre il termine di "), _b("30 (trenta)"), _t(" giorni dalla data di emissione della stessa. Qualora il pagamento non venga effettuato entro il suddetto termine, saranno applicati gli interessi di mora al tasso stabilito dal D.Lgs. n. 231 del 9 ottobre 2002.")]),
+    ...(stopPubbl ? [_p(_t(_STOP_PUBBL))] : []),
     ..._clausole(proc, dataContratto, servizi, [
       _p([_t("Per l"), _t("'espletamento dei servizi effettuati da Pro.Ges.S., quest"), _t("'ultima avrà diritto ad un compenso "), _b("pari "+compenso+"%"), _t(", oltre IVA, il quale andrà calcolato sul prezzo di aggiudicazione definitivo, per ogni lotto venduto e "), _b("sarà ad esclusivo carico dell"), _b("'aggiudicatario.")]),
       _br(),
       _p(_b('Costi a carico della Procedura:')),
       _p([_t("Per il servizio di caricamento dei Lotti posti in vendita sulla piattaforma PVP e Progess Italia, Pro.Ges.S. avrà diritto ad un compenso ad "), _b("Euro "+(costoLotto||'25,00')+" oltre IVA"), _t(", per ciascun Lotto pubblicato.")]),
       ...(hasRT ? [_p([_t("Acquisto della RT di pubblicazione "), _b("Euro "+rt), _t(" oltre commissioni bancarie per l"), _t("'acquisto (per i beni mobili registrati).")])] : []),
+      ...(recesso ? _recessoAnticipato('mobili') : []),
     ]),
   ]}] })
   return Packer.toBlob(doc)
 }
 
 async function _genImm(proc, opts, logoB64) {
-  const { dataContratto, scaglioni, costoLotto, iban, dataAut, servizi } = opts
+  const { dataContratto, scaglioni, costoLotto, iban, dataAut, servizi, recesso, stopPubbl } = opts
   const nrg = (proc.num||'') + (proc.anno?'/'+proc.anno:'')
   const sp = servizi.map(s => _blt(_t(s)))
   const tblS = new Table({ width: { size: _MCW, type: WidthType.DXA }, columnWidths: [_MCW/2, _MCW/2], borders: _BTS, rows: [
@@ -685,6 +699,7 @@ async function _genImm(proc, opts, logoB64) {
     _p(_t('IBAN IT63J 03104 22903 000000820981')),
     _br(),
     _p([_t("Il pagamento della fattura dovrà essere effettuato entro e non oltre il termine di "), _b("30 (trenta)"), _t(" giorni dalla data di emissione della stessa.")]),
+    ...(stopPubbl ? [_p(_t(_STOP_PUBBL))] : []),
     _br(),
     ...(iban ? [_p([_t('IBAN procedura (per trasferimento somme): '), _b(iban)])] : []),
     ...(dataAut ? [_p([_t('Data autorizzazione Giudice Delegato: '), _b(_fmtD(dataAut))])] : []),
@@ -693,6 +708,7 @@ async function _genImm(proc, opts, logoB64) {
       _br(), tblS, _br(),
       _p(_b('Costi a carico della Procedura:')),
       _p([_t("Caricamento lotti su PVP e Progess Italia: "), _b("Euro "+(costoLotto||'25,00')+" oltre IVA"), _t(", per ciascun lotto.")]),
+      ...(recesso ? _recessoAnticipato('immobili') : []),
     ]),
   ]}] })
   return Packer.toBlob(doc)
@@ -704,6 +720,8 @@ function WizardMandato({ tipo, proc, onClose }) {
   const today = new Date().toISOString().slice(0, 10)
   const [dataC, setDataC] = useState(today)
   const [comp, setComp] = useState('10')
+  const [recesso, setRecesso] = useState(true)
+  const [stopPubbl, setStopPubbl] = useState(true)
   const [cLotto, setCLotto] = useState('25,00')
   const [rt, setRt] = useState('')
   const [iban, setIban] = useState('')
@@ -718,8 +736,8 @@ function WizardMandato({ tipo, proc, onClose }) {
     try {
       const logo = localStorage.getItem('ip_logo') || null
       const blob = isMob
-        ? await _genMob(proc, { dataContratto: dataC, compenso: comp, costoLotto: cLotto, rt, servizi }, logo)
-        : await _genImm(proc, { dataContratto: dataC, scaglioni: scag, costoLotto: cLotto, iban, dataAut, servizi }, logo)
+        ? await _genMob(proc, { dataContratto: dataC, compenso: comp, costoLotto: cLotto, rt, servizi, recesso, stopPubbl }, logo)
+        : await _genImm(proc, { dataContratto: dataC, scaglioni: scag, costoLotto: cLotto, iban, dataAut, servizi, recesso, stopPubbl }, logo)
       _dl(blob, 'Mandato_Beni_'+(isMob?'Mobili':'Immobili')+'_'+(proc.nome||'').replace(/\s+/g,'_')+'.docx')
       notify('Mandato generato con successo', 'ok')
       onClose()
@@ -759,6 +777,14 @@ function WizardMandato({ tipo, proc, onClose }) {
           <div className="form-group"><label className="form-label">Costo caricamento lotto (€)</label><input className="form-input" value={cLotto} onChange={e => setCLotto(e.target.value)} /></div>
           <div className="form-group"><label className="form-label">Data autorizzazione Giudice Delegato</label><input type="date" className="form-input" value={dataAut} onChange={e => setDataAut(e.target.value)} /></div>
         </>)}
+        <label className="form-col-full" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, cursor: 'pointer', fontSize: 13 }}>
+          <input type="checkbox" checked={recesso} onChange={e => setRecesso(e.target.checked)} style={{ marginTop: 2 }} />
+          <span>Clausola 6: includi la somma dovuta in caso di recesso anticipato del Cliente (pagamento entro 20 giorni)</span>
+        </label>
+        <label className="form-col-full" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, cursor: 'pointer', fontSize: 13 }}>
+          <input type="checkbox" checked={stopPubbl} onChange={e => setStopPubbl(e.target.checked)} style={{ marginTop: 2 }} />
+          <span>Stop pubblicazioni: nessuna nuova pubblicazione se ci sono fatture precedenti non pagate</span>
+        </label>
       </div>
       <div style={{ marginTop: 16 }}>
         <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 10 }}>Servizi inclusi nel mandato</div>
