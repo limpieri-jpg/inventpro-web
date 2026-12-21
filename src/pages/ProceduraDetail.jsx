@@ -5,6 +5,7 @@ import { Topbar, Spinner, Modal, Empty } from '../components/layout'
 import { supabase } from '../lib/supabase'
 import { callAI } from '../lib/ai'
 import { normProc } from '../lib/tipo'
+import { terminiProc } from '../lib/genere'
 import { ArrowLeft, Edit, MapPin, Package, Layers, FileText, Plus, Trash2, Download, Archive, Image } from 'lucide-react'
 import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, AlignmentType, BorderStyle, WidthType, ShadingType, LevelFormat, ImageRun, Header, Footer } from 'docx'
 
@@ -415,7 +416,7 @@ function _fatt(proc) {
   const ind = [sede.indirizzo, sede.civico, sede.cap, sede.comune, sede.provincia ? '('+sede.provincia+')' : ''].filter(Boolean).join(' ')
   const w1 = Math.floor(_MCW * 0.4); const w2 = Math.floor(_MCW * 0.45); const w3 = Math.floor(_MCW * 0.15)
   return new Table({ width: { size: _MCW, type: WidthType.DXA }, columnWidths: [_MCW/2, _MCW/2], borders: _BTS, rows: [
-    new TableRow({ children: [new TableCell({ borders: _BTS, columnSpan: 2, shading: { fill: '244061', type: ShadingType.CLEAR }, margins: { top: 80, bottom: 80, left: 120, right: 120 }, children: [_pc(_b('INTESTATARIO FATTURA:'))] })] }),
+    new TableRow({ children: [new TableCell({ borders: _BTS, columnSpan: 2, shading: { fill: '244061', type: ShadingType.CLEAR }, margins: { top: 80, bottom: 80, left: 120, right: 120 }, children: [_pc(_t('INTESTATARIO FATTURA:', { bold: true, color: 'FFFFFF' }))] })] }),
     new TableRow({ children: [_cell('RAGIONE SOCIALE', false, 'EEF2F7'), _cell(proc.nome || '')] }),
     new TableRow({ children: [_cellW('SEDE LEGALE / INDIRIZZO', w1, false, 'EEF2F7'), _cellW(ind || '—', w2), _cellW('COD. SDI', w3, false, 'EEF2F7')] }),
     new TableRow({ children: [_cell('C.F. / P.IVA', false, 'EEF2F7'), _cell([...new Set([proc.cf, proc.piva].filter(Boolean))].join(' / '))] }),
@@ -860,6 +861,9 @@ async function _genRelazioneStima(proc, opts, articoli, logoB64) {
     contestoStima, noteCriteri, contestoMacro, codiceAteco,
     beniEsclusi, noteConclusive, testoAI } = opts
   const nrg = (proc.num||'') + (proc.anno ? '/'+proc.anno : '')
+  const g = terminiProc(proc)
+  const ruolo = g.qualita(proc.tipo)
+  const contesto = (contestoStima || 'Liquidazione giudiziale').replace(/^./, c => c.toLowerCase())
   const eu = (n) => {
     const p = parseFloat(n||0).toFixed(2).split('.')
     p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.')
@@ -872,11 +876,12 @@ async function _genRelazioneStima(proc, opts, articoli, logoB64) {
   }
   const totVG = articoli.reduce((s,a) => s + parseFloat(a.val_giud||0)*parseFloat(a.qta||1), 0)
 
-  // Pulisce testo AI: rimuove markdown e righe con valore di mercato
+  // Pulisce il testo AI: toglie il markdown e le sole frasi che citano il valore di mercato
   const cleanAI = (txt) => txt
-    .replace(/##[^\n]*/g, '')
+    .replace(/^\s*(#{1,6}[^\n]*|-{3,})\s*$/gm, '')
     .replace(/\*\*/g, '')
-    .replace(/valore di mercato[^\n]*(\n|$)/gi, '')
+    .split('\n').map(r => !/valore di mercato/i.test(r) ? r
+      : r.split(/(?<=[.;:!?])\s+(?=[A-ZÀ-Ú])/).filter(f => !/valore di mercato/i.test(f)).join(' ')).join('\n')
   const aiRows = (txt) => cleanAI(txt).split('\n').filter(l => l.trim()).map(l =>
     new Paragraph({ children:[new TextRun({text:l.trim(),font:'Gadugi',size:22})], alignment:AlignmentType.JUSTIFIED, spacing:{before:60,after:60,line:276,lineRule:'auto'} })
   )
@@ -884,15 +889,13 @@ async function _genRelazioneStima(proc, opts, articoli, logoB64) {
   // Sezioni dal testo AI
   const S = { intro:'', descr:'', beni:'', cause:'', macro:'', criteri:'', concl:'' }
   if (testoAI) {
+    // Si cambia sezione solo sulle righe di titolo, in base al numero: parole come
+    // "attività", "settore" o "crisi" dentro un paragrafo non devono spostare il testo
+    const SEZ = { 2:'intro', 3:'descr', 4:'beni', 5:'cause', 6:'macro', 7:'criteri', 10:'concl' }
     let cur = 'intro'
     testoAI.split('\n').forEach(l => {
-      const u = l.toUpperCase()
-      if (u.includes('DESCRIZ') || u.includes('ATTIVIT')) cur = 'descr'
-      else if (u.includes('BENI') && u.includes('OGGETTO')) cur = 'beni'
-      else if (u.includes('CAUSE') || u.includes('CRISI')) cur = 'cause'
-      else if (u.includes('MACRO') || u.includes('SETTORE')) cur = 'macro'
-      else if (u.includes('CRITERI')) cur = 'criteri'
-      else if (u.includes('CONCLUS')) cur = 'concl'
+      const m = l.match(/^\s*(#{1,6})?\s*\**\s*(\d{1,2})\.\s*(.+)$/)
+      if (m && SEZ[m[2]] && (m[1] || m[3] === m[3].toUpperCase())) { cur = SEZ[m[2]]; return }
       S[cur] += l + '\n'
     })
   }
@@ -910,7 +913,7 @@ async function _genRelazioneStima(proc, opts, articoli, logoB64) {
   const PC = (ch, o={}) => new Paragraph({ children:Array.isArray(ch)?ch:[ch], alignment:AlignmentType.CENTER, ...o })
   const BR = () => new Paragraph({ children:[], spacing:{before:40,after:40} })
   const H = (text) => new Paragraph({
-    children:[B(text,24)], alignment:AlignmentType.LEFT,
+    children:[B(text,24)], alignment:AlignmentType.LEFT, keepNext:true,
     spacing:{before:200,after:80},
     border:{ bottom:{ style:BorderStyle.SINGLE, size:4, color:'244061', space:4 } }
   })
@@ -927,7 +930,7 @@ async function _genRelazioneStima(proc, opts, articoli, logoB64) {
   const lr = logoB64 ? new ImageRun({ data:logoB64.split(',')[1], transformation:{width:150,height:50}, type:'png' }) : null
   const hdr = new Header({ children:[
     new Paragraph({ children: lr ? [lr] : [B('PROCEDURE GESTITE E SERVIZI S.R.L.',20)], alignment:AlignmentType.LEFT }),
-    new Paragraph({ border:{ bottom:{ style:BorderStyle.SINGLE, size:6, color:'244061', space:1 } }, children:[] })
+    new Paragraph({ border:{ bottom:{ style:BorderStyle.SINGLE, size:6, color:'244061', space:1 } }, spacing:{ after:160 }, children:[] })
   ]})
   const ftr = new Footer({ children:[ new Paragraph({
     alignment:AlignmentType.CENTER,
@@ -949,7 +952,7 @@ async function _genRelazioneStima(proc, opts, articoli, logoB64) {
     ['N. R.G.', nrg],
     ['Tribunale', proc.tribunale||''],
     ['Giudice Delegato', proc.giudice||''],
-    ['Liquidatore / Curatore', proc.curatore||''],
+    [ruolo, proc.curatore||''],
     ['Commissionario', 'Pro.Ges.S. Srl'],
     ['Data sopralluogo', fd(dataSopralluogo)],
   ].map(([l,v]) => new TableRow({ children:[
@@ -962,11 +965,11 @@ async function _genRelazioneStima(proc, opts, articoli, logoB64) {
   const hdClr = { fill:'244061' }
   const tblInv = new Table({ width:{size:CW,type:WidthType.DXA}, columnWidths:[CW0,CW1,CW2,CW3,CW4], borders:BTS, rows:[
     new TableRow({ children:[
-      mkCell([B('Descrizione',20)], CW0, { fill:'244061', align:AlignmentType.LEFT }),
-      mkCell([B('U.M.',20)],        CW1, { fill:'244061', align:AlignmentType.CENTER }),
-      mkCell([B('Q.t\u00e0',20)],  CW2, { fill:'244061', align:AlignmentType.CENTER }),
-      mkCell([B('Valore unit. (\u20ac)',20)], CW3, { fill:'244061', align:AlignmentType.RIGHT }),
-      mkCell([B('Totale (\u20ac)',20)],       CW4, { fill:'244061', align:AlignmentType.RIGHT }),
+      mkCell([T('Descrizione',{bold:true,size:20,color:'FFFFFF'})], CW0, { fill:'244061', align:AlignmentType.LEFT }),
+      mkCell([T('U.M.',{bold:true,size:20,color:'FFFFFF'})],        CW1, { fill:'244061', align:AlignmentType.CENTER }),
+      mkCell([T('Q.t\u00e0',{bold:true,size:20,color:'FFFFFF'})],  CW2, { fill:'244061', align:AlignmentType.CENTER }),
+      mkCell([T('Valore unit. (\u20ac)',{bold:true,size:20,color:'FFFFFF'})], CW3, { fill:'244061', align:AlignmentType.RIGHT }),
+      mkCell([T('Totale (\u20ac)',{bold:true,size:20,color:'FFFFFF'})],       CW4, { fill:'244061', align:AlignmentType.RIGHT }),
     ]}),
     ...articoli.map((a,i) => {
       const vg = parseFloat(a.val_giud||0), qta = parseFloat(a.qta||1), tot = vg*qta
@@ -980,34 +983,34 @@ async function _genRelazioneStima(proc, opts, articoli, logoB64) {
       ]})
     }),
     new TableRow({ children:[
-      mkCell([B('TOTALE',20)], CW0+CW1+CW2, { fill:'244061', span:3 }),
-      mkCell([B(eu(totVG),22)], CW3+CW4, { fill:'244061', align:AlignmentType.RIGHT, span:2 }),
+      mkCell([T('TOTALE',{bold:true,size:20,color:'FFFFFF'})], CW0+CW1+CW2, { fill:'244061', span:3 }),
+      mkCell([T(eu(totVG),{bold:true,size:22,color:'FFFFFF'})], CW3+CW4, { fill:'244061', align:AlignmentType.RIGHT, span:2 }),
     ]}),
   ]})
 
   // Tabella prospetto sintesi
   const S1=Math.floor(CW*0.7), S2=CW-S1
   const tblSint = new Table({ width:{size:CW,type:WidthType.DXA}, columnWidths:[S1,S2], borders:BTS, rows:[
-    new TableRow({ children:[ mkCell([B('Descrizione',20)],S1,{fill:'244061'}), mkCell([B('Valore stimato',20)],S2,{fill:'244061',align:AlignmentType.RIGHT}) ] }),
+    new TableRow({ children:[ mkCell([T('Descrizione',{bold:true,size:20,color:'FFFFFF'})],S1,{fill:'244061'}), mkCell([T('Valore stimato',{bold:true,size:20,color:'FFFFFF'})],S2,{fill:'244061',align:AlignmentType.RIGHT}) ] }),
     new TableRow({ children:[ mkCell([T('Beni mobili e attrezzature aziendali',{size:20})],S1), mkCell([T(eu(totVG),{size:20})],S2,{align:AlignmentType.RIGHT}) ] }),
     new TableRow({ children:[ mkCell([B('TOTALE',20)],S1,{fill:'EEF2F7'}), mkCell([B(eu(totVG),22)],S2,{fill:'EEF2F7',align:AlignmentType.RIGHT}) ] }),
   ]})
 
   // Testi fallback per ciascuna sezione (linguaggio forense)
-  const nomeCuratore = proc.curatore || 'il Curatore'
+  const nomeCuratore = proc.curatore ? 'di '+proc.curatore : g.delDella+' '+ruolo
   const fb_intro = [
     P([T('La presente perizia di stima \u00e8 stata redatta su incarico '),
-       T(nomeCuratore+', nella sua qualit\u00e0 di Liquidatore/Curatore della '),
+       T(nomeCuratore+(proc.curatore ? ', nella sua qualit\u00e0 di '+ruolo+' della procedura ' : ' della procedura ')),
        T((proc.tipo||'')+' n. '+nrg+' \u2013 '+(proc.nome||'')+', con l\u2019obiettivo di determinare in maniera puntuale e trasparente il valore complessivo dei beni mobili, macchinari e attrezzature costituenti il patrimonio aziendale della debitrice'),
        T(attivita ? ', attiva nel settore di: '+attivita+'.' : '.'),
-       T(' La valutazione \u00e8 stata condotta secondo criteri di stretta prudenzialit\u00e0 e con particolare riferimento al contesto della liquidazione giudiziale, adottando parametri coerenti con le finalit\u00e0 della procedura concorsuale e con le aspettative di realizzo in sede di vendita forzata. Al fine di pervenire ad una stima quanto pi\u00f9 possibile aderente alla realt\u00e0 economica e di mercato, si \u00e8 proceduto attraverso le seguenti attivit\u00e0 tecniche:')]),
+       T(' La valutazione \u00e8 stata condotta secondo criteri di stretta prudenzialit\u00e0 e con particolare riferimento al contesto della procedura, adottando parametri coerenti con le finalit\u00e0 della procedura concorsuale e con le aspettative di realizzo in sede di vendita forzata. Al fine di pervenire ad una stima quanto pi\u00f9 possibile aderente alla realt\u00e0 economica e di mercato, si \u00e8 proceduto attraverso le seguenti attivit\u00e0 tecniche:')]),
     new Paragraph({ numbering:{ reference:'blt', level:0 }, alignment:AlignmentType.JUSTIFIED, spacing:{before:60,after:60,line:276,lineRule:'auto'}, children:[T('rilevazione fisica diretta e documentazione fotografica dei beni presenti presso la sede aziendale;')] }),
     new Paragraph({ numbering:{ reference:'blt', level:0 }, alignment:AlignmentType.JUSTIFIED, spacing:{before:60,after:60,line:276,lineRule:'auto'}, children:[T('attribuzione del valore economico al cespite sulla base di parametri di mercato e dello stato conservativo rilevato;')] }),
     new Paragraph({ numbering:{ reference:'blt', level:0 }, alignment:AlignmentType.JUSTIFIED, spacing:{before:60,after:60,line:276,lineRule:'auto'}, children:[T('applicazione di abbattimenti prudenziali ove ritenuto necessario in funzione delle condizioni d\u2019uso e delle prospettive di realizzo.')] }),
   ]
   const fb_descr = [ P(T('La debitrice svolgeva l\u2019attivit\u00e0 di cui alla presente procedura concorsuale. La struttura aziendale risultava articolata in beni strumentali funzionali all\u2019esercizio dell\u2019impresa, oggetto della presente perizia di stima.')), ...(attivita ? [P([B('Attivit\u00e0 esercitata: '), T(attivita)])] : []) ]
   const fb_beni = [ P(T('Sono stati oggetto di ricognizione e valutazione i beni mobili, macchinari e attrezzature presenti nei locali aziendali alla data del sopralluogo. Il complesso dei beni inventariati risulta coerente con la tipologia di attivit\u00e0 esercitata dalla debitrice e si configura quale essenziale per lo svolgimento dell\u2019attivit\u00e0 commerciale nella configurazione ante procedura.')) ]
-  const fb_cause = causeCrisi ? [P(T(causeCrisi))] : [ P(T('Le cause della crisi aziendale sono in corso di accertamento da parte degli organi della procedura sulla base della documentazione acquisita nel corso della procedura.')) ]
+  const fb_cause = causeCrisi ? [P(T(causeCrisi))] : [ P(T('Le cause della crisi aziendale sono in corso di accertamento da parte degli organi della procedura sulla base della documentazione acquisita.')) ]
   const fb_macro = contestoMacro ? [P(T(contestoMacro))] : [ P(T('L\u2019analisi del contesto macroeconomico di riferimento \u00e8 stata condotta tenendo conto delle condizioni di mercato del settore di appartenenza dell\u2019azienda debitrice e delle dinamiche competitive che ne caratterizzano l\u2019operativit\u00e0.')) ]
   const fb_criteri = [
     P(T('La valutazione dei beni \u00e8 stata condotta secondo il metodo comparativo di mercato, integrato con il metodo del costo di riproduzione deprezzato, tenendo conto dello stato d\u2019uso effettivo, del grado di obsolescenza tecnica ed economica, nonch\u00e9 delle concrete possibilit\u00e0 di realizzo in sede di vendita giudiziale. Si \u00e8 altres\u00ec considerato il livello di specializzazione dei beni, la loro ricollocabilit\u00e0 sul mercato dell\u2019usato e la documentazione tecnica disponibile.')),
@@ -1015,12 +1018,10 @@ async function _genRelazioneStima(proc, opts, articoli, logoB64) {
     P([B('Contesto di stima: '), T(contestoStima||'Liquidazione giudiziale (valori liquidatori)')]),
     P([T('Al valore cos\u00ec determinato \u00e8 stata applicata un\u2019ulteriore decurtazione prudenziale del '), B((decurtazione||'15')+'%'), T(', a titolo di visto e piaciuto e per riflettere il rischio di realizzo in sede di vendita giudiziale.')]),
     ...(noteCriteri ? [P([B('Note aggiuntive: '), T(noteCriteri)])] : []),
-    ...(beniEsclusi ? [P([B('Beni esclusi dalla stima: '), T(beniEsclusi)])] : []),
   ]
   const fb_concl = [
-    P([T('La presente perizia di stima, redatta in ottica di '), T(contestoStima||'liquidazione giudiziale'), T(', rappresenta un quadro realistico e prudenziale del valore di realizzo dei beni appartenenti alla procedura '), B((proc.tipo||'')+' n. '+nrg+' \u2013 '+(proc.nome||'')), T('. Si evidenzia che i valori indicati tengono debitamente conto delle attuali condizioni del mercato dell\u2019usato per beni strumentali, dello stato d\u2019uso effettivo degli stessi nonch\u00e9 delle concrete possibilit\u00e0 di alienazione in un contesto di vendita forzata.')]),
+    P([T('La presente perizia di stima, redatta in ottica di '), T(contesto), T(', rappresenta un quadro realistico e prudenziale del valore di realizzo dei beni appartenenti alla procedura '), B((proc.tipo||'')+' n. '+nrg+' \u2013 '+(proc.nome||'')), T((/\.$/.test(proc.nome||'') ? '' : '.')+' Si evidenzia che i valori indicati tengono debitamente conto delle attuali condizioni del mercato dell\u2019usato per beni strumentali, dello stato d\u2019uso effettivo degli stessi nonch\u00e9 delle concrete possibilit\u00e0 di alienazione in un contesto di vendita forzata.')]),
     P([T('\u00c8 stato inoltre considerato il carattere specifico e settoriale della dotazione inventariata, fattore che inevitabilmente incide sulle prospettive di collocamento sul mercato. Si precisa che eventuali variazioni delle condizioni di mercato, ovvero differenti modalit\u00e0 di vendita \u2013 sia in blocco che frazionata \u2013 potrebbero determinare oscillazioni rispetto ai valori qui determinati. Il valore complessivo stimato, pari ad '), B(eu(totVG)), T(', costituisce quindi un riferimento attendibile e coerente per le finalit\u00e0 della procedura concorsuale.')]),
-    ...(noteConclusive ? [BR(), P(T(noteConclusive))] : []),
   ]
 
   const doc = new Document({ numbering:{ config:[{ reference:'blt', levels:[{ level:0, format:LevelFormat.BULLET, text:'-', alignment:AlignmentType.LEFT, style:{ paragraph:{ indent:{ left:360, hanging:360 } } } }] }] }, sections:[{
@@ -1051,6 +1052,7 @@ async function _genRelazioneStima(proc, opts, articoli, logoB64) {
       BR(),
       H('7. CRITERI DI STIMA'),
       ...(has(S.criteri) ? aiRows(S.criteri) : fb_criteri),
+      ...(beniEsclusi ? [P([B('Beni esclusi dalla stima: '), T(beniEsclusi)])] : []),
       BR(),
       H('8. INVENTARIO ANALITICO'),
       P(T('Si riporta di seguito l\u2019inventario analitico dei beni mobili rilevati, con l\u2019indicazione del valore unitario e totale ai fini della presente stima:')),
@@ -1060,15 +1062,11 @@ async function _genRelazioneStima(proc, opts, articoli, logoB64) {
       BR(), tblSint, BR(),
       H('10. CONCLUSIONI'),
       ...(has(S.concl) ? aiRows(S.concl) : fb_concl),
-      BR(), BR(),
-      P(T('Lecco, '+fd(dataSopralluogo||new Date().toISOString().slice(0,10)))),
+      ...(noteConclusive ? [BR(), P(T(noteConclusive))] : []),
       BR(),
-      P([T('\t\t\t\t\t'), B('Pro.Ges.S. Srl')]),
-      P([T('\t\t\t\t\tProcedure Gestite e Servizi S.r.l.')]),
-      P([T('\t\t\t\t\tL\u2019Amministratore Unico')]),
-      P([T('\t\t\t\t\tLuigi IMPIERI')]),
-      BR(),
-      P(T('________________________________')),
+      P(T('Lecco, '+fd(dataSopralluogo||new Date().toISOString().slice(0,10))), { keepNext:true }),
+      ...[B('Pro.Ges.S. S.r.l.'), T('L\u2019Amministratore Unico'), T('Luigi Impieri'), T(''), T('______________________________')]
+        .map((r,i,a) => new Paragraph({ children:[r], alignment:AlignmentType.LEFT, indent:{ left:Math.floor(CW/2) }, keepNext:i < a.length-1 })),
     ]
   }]})
   return Packer.toBlob(doc)
@@ -1113,7 +1111,7 @@ function TabRelazioneStima({ proc }) {
           + 'Redigi una RELAZIONE DI STIMA DETTAGLIATA per la procedura:\n'
           + '- '+(proc.tipo||'')+' n. '+nrg+' \u2013 '+(proc.nome||'')+'\n'
           + '- Tribunale di '+(proc.tribunale||'')+', GD: '+(proc.giudice||'')+'\n'
-          + '- Liquidatore/Curatore: '+(proc.curatore||'')+'\n'
+          + '- '+terminiProc(proc).qualita(proc.tipo)+': '+(proc.curatore||'')+'\n'
           + '- Sopralluogo: '+dataSopralluogo+'\n'
           + (sito ? '- Sito: '+sito+'\n' : '')
           + (attivita ? '- Attivita: '+attivita+'\n' : '')
@@ -1124,6 +1122,7 @@ function TabRelazioneStima({ proc }) {
           + '- Decurtazione: '+decurtazione+'%\n'
           + (noteCriteri ? '- Note criteri: '+noteCriteri+'\n' : '')
           + (beniEsclusi ? '- Beni esclusi: '+beniEsclusi+'\n' : '')
+          + (noteConclusive ? '- Note conclusive: '+noteConclusive+'\n' : '')
           + '\nInventario ('+articoli.length+' articoli, tot. giud. '+eu2(totVG)+'):\n'+elenco
           + (articoli.length>30 ? '\n...e altri '+(articoli.length-30)+' articoli' : '')
           + '\n\nREGOLE ASSOLUTE:\n'
@@ -1132,16 +1131,21 @@ function TabRelazioneStima({ proc }) {
           + '- NO valore di mercato. Solo valore giudiziario/liquidatorio\n'
           + '- Integra dati inventario nella narrativa\n'
           + '- NO tabelle (vengono aggiunte automaticamente)\n\n'
-          + 'Struttura OBBLIGATORIA (usa esattamente questi titoli):\n'
-          + '## 2. INTRODUZIONE ALLA PERIZIA DI STIMA\n(Testo narrativo con: incarico del curatore con nome e qualifica, procedura, obiettivo, metodologia. Poi elenco puntato con: rilevazione fisica, attribuzione valore, abbattimenti prudenziali. NON ripetere i dati procedura già in tabella.)\n'
+          + 'Redigi SOLO le sezioni seguenti, con esattamente questi titoli:\n'
+        const parte1 = '## 2. INTRODUZIONE ALLA PERIZIA DI STIMA\n(Testo narrativo con: incarico del curatore con nome e qualifica, procedura, obiettivo, metodologia. Poi elenco puntato con: rilevazione fisica, attribuzione valore, abbattimenti prudenziali. NON ripetere i dati procedura già in tabella.)\n'
           + '## 3. DESCRIZIONE DELL ATTIVITA E DELL IMPRESA\n'
           + '## 4. BENI AZIENDALI OGGETTO DI PERIZIA\n'
           + '## 5. CAUSE DELLA CRISI AZIENDALE\n'
-          + '## 6. ANALISI MACROECONOMICA DEL SETTORE\n'
+        const parte2 = '## 6. ANALISI MACROECONOMICA DEL SETTORE\n'
           + '## 7. CRITERI DI STIMA\n'
           + '## 10. CONCLUSIONI'
-        testoAI = await callAI({ messages:[{ role:'user', content:prompt }], max_tokens:3000 })
-        if (!testoAI) notify('AI non ha risposto — uso testo predefinito', 'warn', 3000)
+        // Due richieste: in una sola il testo superava il limite e le ultime sezioni restavano tronche
+        const parti = await Promise.allSettled([parte1, parte2].map(x =>
+          callAI({ messages:[{ role:'user', content:prompt+x }], max_tokens:3000 })))
+        // Se una risposta si interrompe a metà frase, si scarta la frase incompleta
+        testoAI = parti.map(r => r.status === 'fulfilled' ? r.value.trim().replace(/([.!?:;])[^.!?:;]*$/, '$1') : '').join('\n')
+        if (parti.some(r => r.status === 'rejected') && testoAI.trim()) notify('AI: alcune sezioni usano il testo predefinito', 'warn', 4000)
+        if (!testoAI.trim()) notify('AI non ha risposto — uso testo predefinito', 'warn', 3000)
       } catch {
         notify('AI non disponibile: documento con testo predefinito', 'warn', 4000)
       }

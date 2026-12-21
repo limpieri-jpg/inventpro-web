@@ -72,3 +72,10 @@ export function getGenereTermini(cf) {
     }
   }
 }
+
+/** Termini accordati al professionista della procedura: dal CF se c'è, altrimenti dal titolo (Dott.ssa) */
+export function terminiProc(proc) {
+  const cf = proc.cf_curatore || ''
+  const F = cf ? getCFGenere(cf) === 'F' : /ssa\b/i.test(proc.curatore || '')
+  return getGenereTermini(F ? 'AAABBB85P65A123K' : 'AAABBB85L01A123K')
+}

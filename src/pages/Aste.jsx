@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { getGenereTermini } from '../lib/genere'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { terminiProc } from '../lib/genere'
 import { supabase } from '../lib/supabase'
 import { useStore } from '../store/useStore'
 import { Topbar, Modal, Empty } from '../components/layout'
@@ -30,23 +30,17 @@ const TIPI_ASTA = [
 ]
 
 // ─── Helpers docx ─────────────────────────────────────────────────────────────
+// Legge un importo scritto all'italiana (5.000,00) o come numero (5000.00)
+const numIt = (n) => {
+  const s = (n ?? '').toString().trim()
+  if (!s) return NaN
+  if (s.includes(',')) return parseFloat(s.replace(/\./g,'').replace(',','.'))
+  return /^\d+\.\d{1,2}$/.test(s) ? parseFloat(s) : parseFloat(s.replace(/\./g,''))
+}
 const fmtEur = (n) => {
   const s = (n||'').toString().trim()
   if (!s) return '_______________'
-  let parsed
-  // Distingue formato italiano (virgola decimale) da anglosassone (punto decimale)
-  if (s.includes(',')) {
-    // Formato italiano: 50.000,00 oppure 50000,00
-    parsed = parseFloat(s.replace(/\./g,'').replace(',','.'))
-  } else {
-    // Solo punti: se il punto è seguito da esattamente 2 cifre finali → decimale JS (es. toFixed output)
-    const dotIdx = s.lastIndexOf('.')
-    if (dotIdx !== -1 && s.length - dotIdx - 1 === 2) {
-      parsed = parseFloat(s)                 // 50000.00 → 50000
-    } else {
-      parsed = parseFloat(s.replace(/\./g,''))  // 50.000 → 50000
-    }
-  }
+  const parsed = numIt(s)
   if (isNaN(parsed)) return s
   const parts = parsed.toFixed(2).split('.')
   parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.')
@@ -94,8 +88,8 @@ const P   = (ch, o={}) => new Paragraph({ alignment:J, spacing:SP_BODY,   childr
 const PC  = (ch, o={}) => new Paragraph({ alignment:C, spacing:SP_HDR,    children:Array.isArray(ch)?ch:[ch], ...o })
 const PCA = (ch, o={}) => new Paragraph({ alignment:C, spacing:SP_AVVISO, children:Array.isArray(ch)?ch:[ch], ...o })
 const PL  = (ch, o={}) => new Paragraph({ alignment:L, spacing:SP_BODY,   children:Array.isArray(ch)?ch:[ch], ...o })
-const PS  = (ch, o={}) => new Paragraph({ alignment:L, spacing:SP_SEC,    children:Array.isArray(ch)?ch:[ch], ...o })
-const PSC = (ch, o={}) => new Paragraph({ alignment:C, spacing:SP_SEC,    children:Array.isArray(ch)?ch:[ch], ...o })
+const PS  = (ch, o={}) => new Paragraph({ alignment:L, keepNext:true, spacing:SP_SEC,    children:Array.isArray(ch)?ch:[ch], ...o })
+const PSC = (ch, o={}) => new Paragraph({ alignment:C, keepNext:true, spacing:SP_SEC,    children:Array.isArray(ch)?ch:[ch], ...o })
 const BR  = () => new Paragraph({ children:[], spacing:SP_BR })
 const BLT = (ch) => new Paragraph({
   numbering:{ reference:'blt', level:0 },
@@ -142,7 +136,7 @@ function mkFtr() {
 async function genAvviso(proc, lotti, opts, logoB64) {
   const { tipoAsta, tipoBene, nEsperimento, dataAsta, oraAsta, dataTermine, oraTermine,
     durataRilancio, termineOfferte,
-    prezzoBase, offertaMinima, rilancioMin, cauzione, dirittiAsta,
+    prezzoBase, offertaMinima, abbattimento, rilancioMin, cauzione, dirittiAsta,
     termSaldo, ibanProcedura, intestazioneProcedura,
     saldoGestoreCommiss, ibanCommissionario, bancaCommissionario, intestCommissionario,
     ibanCauzione: _ibanCau, bancaCauzione: _bancaCau,
@@ -151,13 +145,7 @@ async function genAvviso(proc, lotti, opts, logoB64) {
     offertaIrrevocabile, offertaIrrevData, offertaIrrevImporto, testoOfferta } = opts
 
   const nrg      = (proc.num||'') + (proc.anno?'/'+proc.anno:'')
-  // Genere: dal CF se disponibile, altrimenti dal titolo (Dott.ssa = F)
-  const _cfCur = proc.cf_curatore || ''
-  const _nomeCur = (proc.curatore || '').toLowerCase()
-  const _isF = _cfCur
-    ? (parseInt((_cfCur).substring(9,11),10) > 40)
-    : (_nomeCur.includes('.ssa') || _nomeCur.includes('dott.ssa') || _nomeCur.includes('avv.ssa') || _nomeCur.includes('ssa '))
-  const g = getGenereTermini(_isF ? 'AAABBB85P65A123K' : 'AAABBB85L01A123K')
+  const g = terminiProc(proc)
   const ruolo    = g.qualita(proc.tipo)
   const isPVP    = tipoAsta.includes('pvp')
   const isAMag   = tipoAsta.includes('amag')
@@ -176,13 +164,11 @@ async function genAvviso(proc, lotti, opts, logoB64) {
   const BANCA_PGS = _bancaCau || 'Deutsche Bank \u2014 Filiale di Lecco, Agenzia di Castello'
   const BANCA_DIR = _bancaDir || BANCA_PGS
 
-  // Numero lotto: usa il numero del primo lotto selezionato, o 'UNICO' se uno solo
-  const nLotto = lotti.length === 1
-    ? (lotti[0].nome || lotti[0].desc || 'UNICO')
-    : lotti.map((l,i) => l.nome || l.desc || (i+1)).join('/')
+  // Causale: il lotto se è uno solo, altrimenti il numero lo indica l'offerente
+  const nLotto = lotti.length === 1 ? (lotti[0].etichetta || lotti[0].nome || lotti[0].desc || 'UNICO') : 'n. ____'
   const causale = (tipo) => {
     const base = (proc.tipo||'') + ' n. ' + nrg + ' \u2014 Tribunale di ' + (proc.tribunale||'')
-    const lbl  = 'Lotto ' + nLotto
+    const lbl  = /^lotto/i.test(nLotto) ? nLotto : 'Lotto ' + nLotto
     return tipo === 'cau' ? 'Cauzione ' + lbl + ' \u2014 ' + base
          : tipo === 'dir' ? 'Diritti d\u2019asta ' + lbl + ' \u2014 ' + base
          : 'Saldo ' + lbl + ' \u2014 ' + base
@@ -221,9 +207,14 @@ async function genAvviso(proc, lotti, opts, logoB64) {
 
   // ── Sezione descrizione lotti con elenco articoli ────────────────────────
   const descrizioneLotto = (l, idx) => {
-    const nomeLotto = l.nome || l.desc || ('Lotto ' + (idx + 1))
+    const nomeBase  = l.nome || l.desc || ''
+    const nomeLotto = l.etichetta && !/^lotto/i.test(nomeBase) ? l.etichetta + (nomeBase ? ' \u2014 ' + nomeBase : '') : (nomeBase || 'Lotto ' + (idx + 1))
     const baseVal   = l.base || prezzoBase
-    const offMin    = l.offertaMinima || offertaMinima || baseVal
+    // L'offerta minima globale è calcolata sulla somma dei lotti: con più lotti va ricalcolata su ciascuno
+    const abb       = parseFloat(abbattimento) || 0
+    const offMin    = l.offertaMinima
+      || ((lotti.length === 1 || !l.base) && offertaMinima)
+      || (abb > 0 && !isNaN(numIt(baseVal)) ? toItStr(numIt(baseVal) * (1 - abb/100)) : baseVal)
     const rilancio  = l.rilancio || rilancioMin
     const arts      = l.articoli || []
 
@@ -266,7 +257,7 @@ async function genAvviso(proc, lotti, opts, logoB64) {
       BR(),
       PSC([B(nomeLotto.toUpperCase())]),
       // Descrizione testuale sempre presente
-      ...(l.descrizione && l.descrizione !== nomeLotto
+      ...(l.descrizione && l.descrizione !== nomeBase
         ? [P([T(l.descrizione)])]
         : []),
       // Immobile: dati catastali sintetici
@@ -394,7 +385,7 @@ async function genAvviso(proc, lotti, opts, logoB64) {
       ] : [
         P([T('Il giorno della gara, almeno 30 minuti prima dell\u2019asta fissata per il '), B(fmtDT(dataAsta, oraAsta)), T(', il presentatore ricever\u00e0 all\u2019indirizzo PEC indicato nell\u2019offerta le credenziali di accesso alla piattaforma.')]),
       ]),
-      P(T('Nel caso di unica offerta valida, il Lotto verr\u00e0 aggiudicato all\u2019unico migliore offerente, anche se non collegato telematicamente. Nel caso di pluralit\u00e0 di offerte valide, il Curatore indirà la gara tra gli offerenti, partendo dall\u2019offerta valida pi\u00f9 alta pervenuta, con i rilanci minimi fissati per il Lotto. Trascorso il termine di '+minRil+' dall\u2019ultima offerta senza rilanci, il Lotto sar\u00e0 aggiudicato al miglior offerente.')),
+      P(T('Nel caso di unica offerta valida, il Lotto verr\u00e0 aggiudicato all\u2019unico migliore offerente, anche se non collegato telematicamente. Nel caso di pluralit\u00e0 di offerte valide, '+g.ilLaArt+' '+ruolo+' indirà la gara tra gli offerenti, partendo dall\u2019offerta valida pi\u00f9 alta pervenuta, con i rilanci minimi fissati per il Lotto. Trascorso il termine di '+minRil+' dall\u2019ultima offerta senza rilanci, il Lotto sar\u00e0 aggiudicato al miglior offerente.')),
       P(T("L'aggiudicazione \u00e8 definitiva e non verranno prese in considerazione offerte successive, anche in aumento. La cauzione dell\u2019aggiudicatario \u00e8 imputata in acconto sul prezzo. La cauzione dei non aggiudicatari sar\u00e0 restituita entro 7 giorni lavorativi.")),
     ]
   }
@@ -455,14 +446,14 @@ async function genAvviso(proc, lotti, opts, logoB64) {
   const sezioneCondizioniAMag = isAMag ? [
     BR(),
     PSC([B('CONDIZIONI DELLA VENDITA')]),
-    BLT(T('Il Curatore si riserva di valutare nell\u2019esclusivo interesse della procedura la facolt\u00e0 di sospendere la vendita.')),
+    BLT(T(g.ilLa+' '+ruolo+' si riserva di valutare nell\u2019esclusivo interesse della procedura la facolt\u00e0 di sospendere la vendita.')),
     BLT(T('La vendita avviene nello stato di fatto e di diritto in cui i beni si trovano.')),
     BLT(T('I beni sono posti in vendita nella consistenza indicata nella perizia redatta dallo stimatore e pubblicata sui siti www.progess-italia.it e www.astemagazine.com.')),
     BLT(T('La vendita \u00e8 a corpo e non a misura; eventuali differenze di misura non potranno dar luogo ad alcun risarcimento, indennit\u00e0 o riduzione del prezzo.')),
     BLT(T('La vendita non \u00e8 soggetta alle norme concernenti la garanzia per vizi o mancanza di qualit\u00e0 ai sensi dell\u2019art. 2922 c.c.')),
     BLT(T("L'esistenza di eventuali vizi, mancanza di qualit\u00e0 o difformit\u00e0, oneri urbanistici, ecologici e ambientali, anche se occulti o non evidenziati nelle relazioni peritali, non potr\u00e0 dar luogo ad alcuna indennit\u00e0, risarcimento o riduzione del prezzo; i relativi oneri saranno a carico dell'aggiudicatario.")),
     BLT(T('La presentazione dell\u2019offerta equivale ad espressa dichiarazione di conoscenza ed accettazione integrale delle condizioni di vendita previste dal programma di liquidazione e riassunte nel presente avviso.')),
-    BLT(T('I beni potranno essere visionati, previa richiesta da inoltrare direttamente al Curatore o al Commissionario.')),
+    BLT(T('I beni potranno essere visionati, previa richiesta da inoltrare direttamente '+g.alAlla+' '+ruolo+' o al Commissionario.')),
   ] : []
 
   // ── Sezione: Pubblicità ───────────────────────────────────────────────────
@@ -476,15 +467,13 @@ async function genAvviso(proc, lotti, opts, logoB64) {
     ] : [
       P(T('Il presente Regolamento sar\u00e0 pubblicato sul Portale delle Vendite Pubbliche a norma del D.L. n. 83/2015 convertito dalla Legge n. 132/2015, nonch\u00e9 sui seguenti portali:')),
       BLT(B('www.progess-italia.it')),
-      BLT(B('www.progess-immobili.it')),
-      BLT(B('www.immobiliare.it')),
-      BLT(B('www.casa.it')),
-      BLT(B('www.idealista.it')),
+      // Portali immobiliari: solo per i beni immobili
+      ...(tipoBene === 'immobile' ? ['www.progess-immobili.it', 'www.immobiliare.it', 'www.casa.it', 'www.idealista.it'].map(x => BLT(B(x))) : []),
     ]),
     BR(),
     PSC([B('VARIE')]),
     P([T('I beni posti in vendita potranno essere visionati, previo appuntamento con il Gestore della Vendita Pro.Ges.S., al numero '), B('0341.593511'), T(' oppure all\u2019indirizzo e-mail: '), B('info@progess-italia.it'), T('.')]),
-    P([T('Ogni ulteriore informazione potr\u00e0 essere chiesta a Pro.Ges.S. S.r.l. all\u2019indirizzo e-mail info@progess-italia.it \u2013 Tel. 0341.593511 \u2013 oppure al '), T(referente || 'Curatore della procedura'), T('.')]),
+    P([T('Ogni ulteriore informazione potr\u00e0 essere chiesta a Pro.Ges.S. S.r.l. all\u2019indirizzo e-mail info@progess-italia.it \u2013 Tel. 0341.593511 \u2013 oppure a: '), T(referente || (ruolo+' della procedura')), T('.')]),
     BR(),
     PSC([B('FORO DI COMPETENZA')]),
     P([T('Per qualsivoglia controversia comunque riferibile al presente Regolamento di vendita, sar\u00e0 competente in via esclusiva il Tribunale di '), B(proc.tribunale || '__________'), T('.')]),
@@ -512,7 +501,7 @@ async function genAvviso(proc, lotti, opts, logoB64) {
       PC([B('\u201c'+(proc.nome||'')+'\u201d')]),
       PC([B('RG ' + nrg)]),
       ...(proc.giudice  ? [PC([B('GIUDICE DELEGATO: '+(proc.giudice||'').toUpperCase())])] : []),
-      ...(proc.curatore ? [PC([B('CURATORE: '+(proc.curatore||'').toUpperCase())])]        : []),
+      ...(proc.curatore ? [PC([B(ruolo.toUpperCase()+': '+(proc.curatore||'').toUpperCase())])]        : []),
       // Separatore e titoli AVVISO: bold centrati 12pt, spacing 6pt come nel modello
       PCA([B('* * * * * * * * *', SZT)]),
       PCA([B('AVVISO DI VENDITA', SZT)]),
@@ -530,7 +519,7 @@ async function genAvviso(proc, lotti, opts, logoB64) {
       BR(),
       // Visti — presenti nei modelli ufficiali CCII
       P([T('- Visto il Programma di Liquidazione dell\u2019attivo della procedura gi\u00e0 predisposto ed approvato a norma degli artt. '+(/giudiziale/i.test(proc.tipo||'') ? '213 CCII' : '272 e 213 C.C.I.I.')+';')]),
-      P([T('- Vista l\u2019autorizzazione emessa dall\u2019Ill.mo Sig. Giudice Delegato '+(proc.giudice ? (/^(dott|avv|prof)/i.test(proc.giudice.trim()) ? '' : 'Dott. ')+proc.giudice : '________________')+' a norma dell\u2019articolo '+(/giudiziale/i.test(proc.tipo||'') ? '216 CCII' : '272 e 275 CCII')+' e recante l\u2019autorizzazione alla vendita di cui al presente Avviso di Vendita;')]),
+      P([T('- Vista l\u2019autorizzazione emessa dall\u2019Ill.mo Sig. Giudice Delegato '+(proc.giudice ? (/^(dott|avv|prof)/i.test(proc.giudice.trim()) ? '' : 'Dott. ')+proc.giudice : '________________')+' a norma '+(/giudiziale/i.test(proc.tipo||'') ? 'dell\u2019articolo 216 CCII' : 'degli articoli 272 e 275 CCII')+' e recante l\u2019autorizzazione alla vendita di cui al presente Avviso di Vendita;')]),
       BR(),
       PCA([B('AVVISA')]),
       ...(Array.isArray(pAvvisa) ? pAvvisa : [pAvvisa]),
@@ -540,15 +529,13 @@ async function genAvviso(proc, lotti, opts, logoB64) {
       ...sezioneSaldo,
       ...sezioneCondizioniAMag,
       ...sezionePubblicita,
-      BR(), BR(),
-      P([T((proc.tribunale ? proc.tribunale.charAt(0).toUpperCase()+proc.tribunale.slice(1) : 'Lecco') + ', ' + fmtD(new Date().toISOString().slice(0,10)))]),
       BR(),
-      P([T('\t\t\t\t\t'), B(g.ilLa+' '+ruolo)]),
-      P([T('\t\t\t\t\t'), T(proc.curatore||'')]),
-      BR(), P(T('________________________________')),
-      BR(),
-      P([T('\t\t\t\t\t'), B('Pro.Ges.S. Srl \u2014 Commissionario alla Vendita')]),
-      BR(), P(T('________________________________')),
+      P([T((proc.tribunale ? proc.tribunale.charAt(0).toUpperCase()+proc.tribunale.slice(1) : 'Lecco') + ', ' + fmtD(new Date().toISOString().slice(0,10)))], { keepNext:true }),
+      new Table({ width:{size:CW,type:WidthType.DXA}, columnWidths:[CW/2,CW/2], borders:{ ...BNS, insideHorizontal:BN, insideVertical:BN }, rows:[
+        [[B(g.ilLa+' '+ruolo), T(proc.curatore||'')], [B('Pro.Ges.S. S.r.l.'), T('Commissionario alla Vendita')]],
+        [[T(''), T('______________________________')], [T(''), T('______________________________')]],
+      ].map((r, ri) => new TableRow({ cantSplit:true, children:r.map(c => new TableCell({ borders:BNS, width:{size:CW/2,type:WidthType.DXA},
+        children:c.map(x => new Paragraph({ children:[x], alignment:L, keepNext:ri === 0 })) })) })) }),
     ]
   }]})
 
@@ -711,8 +698,10 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
   const offertaIrrevData = [offertaIrrevGg, offertaIrrevMm, offertaIrrevAa].filter(Boolean).join('/')
 
   // Aggiorna automaticamente il testo AVVISA quando cambiano data o importo
+  const chiaveCaricata = useRef(null)   // data|importo della bozza: finché non cambiano, il testo salvato non si tocca
   useEffect(() => {
-    if (!offertaIrrevocabile) return
+    if (!offertaIrrevocabile || chiaveCaricata.current === offertaIrrevData + '|' + offertaIrrevImporto) return
+    chiaveCaricata.current = null
     setTestoOfferta(mkTestoOfferta(offertaIrrevData, offertaIrrevImporto))
   }, [offertaIrrevData, offertaIrrevImporto, offertaIrrevocabile])
   const [testoOfferta, setTestoOfferta]       = useState('')
@@ -799,7 +788,7 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
           if (p[2]) setOffertaIrrevAa(p[2])
         }
         if (av.offerta_irrev_importo) setOffertaIrrevImporto(av.offerta_irrev_importo)
-        if (av.testo_avvisa)          setTestoOfferta(av.testo_avvisa)
+        if (av.testo_avvisa)          { chiaveCaricata.current = (av.offerta_irrev_data||'') + '|' + (av.offerta_irrev_importo||''); setTestoOfferta(av.testo_avvisa) }
         // Il termine offerte viaggia dentro lotti_manual: la tabella avvisi non ha una colonna dedicata.
         // Bozze salvate prima di questa modifica: campo vuoto, da reinserire
         let lm = null
@@ -833,17 +822,18 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
         if (ids.length === 0) return { ...l, articoli: [] }
         const { data: arts } = await supabase
           .from('articoli')
-          .select('id, desc_breve, marca, modello, matricola, anno_prod, qta, unita_misura, note')
+          .select('*')
           .in('id', ids)
           .order('sort_order', { ascending: true })
         return { ...l, articoli: arts || [] }
       }))
       setLottiDb(lottiConArticoli)
       const allIds = lottiConArticoli.map(l => l.id)
-      setLottiDbSel(allIds)
+      // Riaprendo una bozza si mantiene la scelta dei lotti salvata
+      setLottiDbSel(prev => { const ok = prev.filter(id => allIds.includes(id)); return ok.length ? ok : allIds })
       // Calcola prezzo base come somma dei prezzi base dei lotti
       const totale = lottiConArticoli.reduce((s, l) => {
-        const v = parseFloat((l.prezzo_base||'').toString().replace(/\./g,'').replace(',','.')) || 0
+        const v = numIt(l.prezzo_base) || 0
         return s + v
       }, 0)
       if (totale > 0) {
@@ -868,7 +858,7 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
     if (lottiMode !== 'db' || lottiDb.length === 0) return
     const selezionati = lottiDb.filter(l => lottiDbSel.includes(l.id))
     const totale = selezionati.reduce((s, l) => {
-      const v = parseFloat((l.prezzo_base||'').toString().replace(/\./g,'').replace(',','.')) || 0
+      const v = numIt(l.prezzo_base) || 0
       return s + v
     }, 0)
     if (totale > 0) {
@@ -896,7 +886,8 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
   // Lotti effettivi da passare a genAvviso
   const lottiEffettivi = lottiMode === 'db'
     ? lottiDb.filter(l => lottiDbSel.includes(l.id)).map(l => ({
-        nome: l.nome || l.descrizione || '\u2014',
+        etichetta: l.numero ? 'Lotto ' + l.numero : '',
+        nome: l.nome || '',
         descrizione: l.descrizione || '',
         articoli: l.articoli || [],
         qta: 1,
@@ -953,7 +944,7 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
       const blob = await genAvviso(proc, lottiEffettivi, {
         tipoAsta, tipoBene, nEsperimento, dataAsta, oraAsta, dataTermine, oraTermine,
         durataRilancio, termineOfferte,
-        prezzoBase, offertaMinima, rilancioMin, cauzione, dirittiAsta,
+        prezzoBase, offertaMinima, abbattimento, rilancioMin, cauzione, dirittiAsta,
         termSaldo, ibanProcedura, intestazioneProcedura,
         saldoGestoreCommiss, ibanCommissionario, bancaCommissionario, intestCommissionario,
         ibanCauzione, bancaCauzione, ibanDiritti, bancaDiritti,
