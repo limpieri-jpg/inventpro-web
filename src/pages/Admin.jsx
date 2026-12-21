@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useStore } from '../store/useStore'
 import { Topbar, Spinner, Modal, Empty } from '../components/layout'
 import { supabase } from '../lib/supabase'
+import { fmtTipo } from '../lib/tipo'
 import { Plus, Edit, Shield, ShieldOff, Eye, EyeOff, Key, Activity, Trash2, UserX, Mail, Send, CheckSquare, Square } from 'lucide-react'
 
 function fmtDate(d) { if (!d) return '—'; return new Date(d).toLocaleDateString('it-IT') }
@@ -589,7 +590,7 @@ function ProcedureUtente({ user, onClose }) {
                 <div style={{flex:1,minWidth:0}}>
                   <div style={{fontWeight:500,fontSize:13}}>{p.nome}</div>
                   <div style={{fontSize:11,color:'var(--text3)'}}>
-                    {p.tipo||''}{p.num?' · N.'+p.num+(p.anno?'/'+p.anno:''):''}{p.tribunale?' · '+p.tribunale:''}
+                    {fmtTipo(p.tipo)}{p.num?' · N.'+p.num+(p.anno?'/'+p.anno:''):''}{p.tribunale?' · '+p.tribunale:''}
                     {p.status&&p.status!=='attiva'&&<span style={{color:'var(--accent-r)',marginLeft:6}}>({p.status})</span>}
                   </div>
                 </div>

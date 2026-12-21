@@ -4,6 +4,7 @@ import { useStore } from '../store/useStore'
 import { Topbar, Spinner, Modal, Empty } from '../components/layout'
 import { supabase } from '../lib/supabase'
 import { callAI } from '../lib/ai'
+import { normProc } from '../lib/tipo'
 import { ArrowLeft, Edit, MapPin, Package, Layers, FileText, Plus, Trash2, Download, Archive, Image } from 'lucide-react'
 import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, AlignmentType, BorderStyle, WidthType, ShadingType, LevelFormat, ImageRun, Header, Footer } from 'docx'
 
@@ -34,7 +35,7 @@ function ProcForm({ proc, onSave, onClose }) {
     try {
       // Rimuove campi relazionali non colonne della tabella
       const { sedi: _, lotti_articoli: __, ...formClean } = form
-      const { data, error } = await supabase.from('procedure').update(formClean).eq('id', proc.id).select().single()
+      const { data, error } = await supabase.from('procedure').update(formClean).eq('id', proc.id).select('*, sedi(*)').single()
       if (error) throw error
       notify('Procedura aggiornata', 'ok')
       onSave(data)
@@ -417,7 +418,7 @@ function _fatt(proc) {
     new TableRow({ children: [new TableCell({ borders: _BTS, columnSpan: 2, shading: { fill: '244061', type: ShadingType.CLEAR }, margins: { top: 80, bottom: 80, left: 120, right: 120 }, children: [_pc(_b('INTESTATARIO FATTURA:'))] })] }),
     new TableRow({ children: [_cell('RAGIONE SOCIALE', false, 'EEF2F7'), _cell(proc.nome || '')] }),
     new TableRow({ children: [_cellW('SEDE LEGALE / INDIRIZZO', w1, false, 'EEF2F7'), _cellW(ind || '—', w2), _cellW('COD. SDI', w3, false, 'EEF2F7')] }),
-    new TableRow({ children: [_cell('C.F. / P.IVA', false, 'EEF2F7'), _cell((proc.cf||'') + (proc.piva?' / '+proc.piva:''))] }),
+    new TableRow({ children: [_cell('C.F. / P.IVA', false, 'EEF2F7'), _cell([...new Set([proc.cf, proc.piva].filter(Boolean))].join(' / '))] }),
     new TableRow({ children: [_cell('P.E.C. (fatturazione elettronica)', false, 'EEF2F7'), _cell(proc.pec||'')] }),
   ]})
 }
@@ -430,12 +431,14 @@ function _numConf() {
   return { config: [{ reference: 'blt', levels: [{ level: 0, format: LevelFormat.BULLET, text: '-', alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 360, hanging: 360 } } } }] }] }
 }
 function _blt(ch) { return new Paragraph({ numbering: { reference: 'blt', level: 0 }, alignment: _J, children: Array.isArray(ch) ? ch : [ch] }) }
-function _secN(label) { return _blt(_b(label)) }
+// Titolo di clausola numerato ("3. DURATA"): i numeri sono richiamati nel testo (art. 1341 c.c.)
+function _secN(n, label) { return _p([_b(n + '.  ' + label)], { keepNext: true }) }
+function _ruolo(proc) { return /controllata/i.test(proc.tipo || '') ? 'Liquidatore' : 'Curatore' }
 function _hdr(logoB64) {
   const lr = logoB64 ? new ImageRun({ data: logoB64.split(',')[1], transformation: { width: 150, height: 50 }, type: 'png' }) : null
   return new Header({ children: [
     new Paragraph({ children: lr ? [lr] : [_b('PROCEDURE GESTITE E SERVIZI S.R.L.', 20)], alignment: AlignmentType.LEFT }),
-    new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: '244061', space: 1 } }, children: [] })
+    new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: '244061', space: 1 } }, spacing: { after: 160 }, children: [] })
   ]})
 }
 function _ftr() {
@@ -452,24 +455,41 @@ function _ftr() {
       _t('procedure@progess-italia.it | progess@arubapec.it', { size: 16 }),
     ]
   })]})}
-function _firme(proc, dataC) {
+// Firme affiancate: Cliente a sinistra, Pro.Ges.S. a destra (come nel mandato originale).
+// Il blocco, data compresa, non viene mai spezzato fra due pagine.
+function _firme(proc, dataC, soloCliente = false) {
   const nrg = (proc.num||'') + (proc.anno?'/'+proc.anno:'')
+  const sede = (proc.sedi || []).find(s => s.tipo === 'legale') || {}
+  const via  = [sede.indirizzo, sede.civico].filter(Boolean).join(' ')
+  const citta = [sede.cap, sede.comune, sede.provincia ? '('+sede.provincia+')' : ''].filter(Boolean).join(' ')
+  const riga = (ch, keepNext = true) => new Paragraph({ children: [ch], alignment: AlignmentType.LEFT, keepNext })
+  const vuota = () => new Paragraph({ children: [_t('')], keepNext: true })
+  const col = (children) => new TableCell({ borders: _BNS, width: { size: _MCW / 2, type: WidthType.DXA }, margins: { top: 0, bottom: 0, left: 0, right: 200 }, children })
+  const linea = '______________________________'
+  const cliente = [
+    riga(_b('Il Cliente')),
+    riga(_t(proc.nome || '')),
+    riga(_t((proc.tipo || '') + ' n. ' + nrg)),
+    ...(via ? [riga(_t(via))] : []),
+    ...(citta ? [riga(_t(citta))] : []),
+    vuota(),
+    riga(_t('Il ' + _ruolo(proc))),
+    riga(_b(proc.curatore || '')),
+    vuota(), vuota(),
+  ]
+  const progess = soloCliente ? [vuota()] : [
+    riga(_b('Pro.Ges.S. S.r.l.')),
+    riga(_t("L'Amministratore Unico")),
+    riga(_t('Luigi Impieri')),
+  ]
   return [
-    _br(),
-    _p([_t('Lecco, '+_fmtD(dataC))]),
-    _br(),
-    _p([_t('\t\t\t\t\t'), _b('Il Cliente')]),
-    _p([_t('\t\t\t\t\t'), _b(proc.tipo+' '+nrg)]),
-    _p([_t('\t\t\t\t\t'), _b(proc.nome||'')]),
-    _p([_t('\t\t\t\t\t'), _t('Il Curatore '+(proc.curatore||''))]),
-    _br(),
-    _p(_t('________________________________')),
-    _br(),
-    _p([_t('\t\t\t\t\t'), _b('Pro.Ges.S. S.r.l.')]),
-    _p([_t('\t\t\t\t\t'), _t("L'Amministratore Unico")]),
-    _p([_t('\t\t\t\t\t'), _t('Luigi IMPIERI')]),
-    _br(),
-    _p(_t('________________________________')),
+    new Paragraph({ children: [_t('')], keepNext: true }),
+    _p([_t('Lecco, '+_fmtD(dataC))], { keepNext: true }),
+    new Paragraph({ children: [_t('')], keepNext: true }),
+    new Table({ width: { size: _MCW, type: WidthType.DXA }, columnWidths: [_MCW/2, _MCW/2], borders: { ..._BNS, insideHorizontal: _BN, insideVertical: _BN }, rows: [
+      new TableRow({ cantSplit: true, children: [col(cliente), col(progess)] }),
+      new TableRow({ cantSplit: true, children: [col([riga(_t(linea), false)]), col([riga(_t(soloCliente ? '' : linea), false)])] }),
+    ] }),
   ]
 }
 
@@ -481,43 +501,42 @@ function _informativa(proc, dataC) {
     _br(),
     _p(_t("Ai sensi degli Artt. 12 e 13 del Regolamento generale sulla protezione dei dati (GDPR - General Data Protection Regulation) approvato con Regolamento UE 2016/679 del Parlamento Europeo e del Consiglio del 27 aprile 2016 ed in relazione ai dati personali di cui Pro.Ges.S. entrerà in possesso con l'affidamento dell'incarico da Lei conferito, La informo di quanto segue:")),
     _br(),
-    _secN('Finalità del trattamento dei dati'),
+    _secN(1, 'Finalità del trattamento dei dati'),
     _p(_t("Il trattamento è finalizzato unicamente alla corretta e completa esecuzione dell'incarico ricevuto.")),
     _br(),
-    _secN('Modalità del trattamento dei dati'),
+    _secN(2, 'Modalità del trattamento dei dati'),
     _blt(_t('il trattamento può essere svolto con o senza l\'ausilio di strumenti elettronici o comunque automatizzati;')),
     _blt(_t('il trattamento è svolto dal titolare e/o dagli incaricati del trattamento.')),
     _br(),
-    _secN('Conferimento dei dati'),
+    _secN(3, 'Conferimento dei dati'),
     _p(_t('Il conferimento di dati personali sensibili è strettamente necessario ai fini dello svolgimento delle attività di cui al punto 1.')),
     _br(),
-    _secN('Rifiuto di conferimento dei dati'),
+    _secN(4, 'Rifiuto di conferimento dei dati'),
     _p(_t("L'eventuale rifiuto da parte dell'interessato di conferire dati personali comporta l'impossibilità di adempiere alle attività di cui al punto 1.")),
     _br(),
-    _secN('Comunicazione dei dati'),
+    _secN(5, 'Comunicazione dei dati'),
     _p(_t('I dati personali possono venire a conoscenza degli incaricati del trattamento e possono essere comunicati per le finalità di cui al punto 1 a collaboratori esterni, a soggetti operanti nel settore giudiziario e, in genere, a tutti quei soggetti pubblici e privati cui la comunicazione sia necessaria per il corretto adempimento delle finalità indicate al punto 1.')),
     _p(_t('Il trattamento dei dati avverrà anche per le finalità previste dalla normativa vigente in materia di antiriciclaggio.')),
     _br(),
-    _secN('Diffusione dei dati'),
+    _secN(6, 'Diffusione dei dati'),
     _p(_t('I dati personali non sono soggetti a diffusione.')),
     _br(),
-    _secN("Trasferimento dei dati all'estero"),
+    _secN(7, "Trasferimento dei dati all'estero"),
     _p(_t("I dati personali possono essere trasferiti verso Paesi dell'Unione Europea e verso Paesi terzi nell'ambito delle finalità di cui al punto 1.")),
     _br(),
-    _secN("Diritti dell'interessato"),
+    _secN(8, "Diritti dell'interessato"),
     _p(_t("A norma degli Artt. 15 (Diritto di accesso), 16 (Diritto di rettifica), 17 (Diritto alla cancellazione), 18 (Diritto di limitazione di trattamento), 20 (Diritto alla portabilità dei dati) e 21 (Diritto di opposizione) del Regolamento UE 2016/679, l'interessato può in ogni momento richiedere l'accesso ai dati personali e la rettifica o la cancellazione degli stessi o la limitazione del trattamento che lo riguardano o di opporsi al loro trattamento, oltre al diritto alla portabilità dei dati, inoltrando comunicazione scritta al Titolare del Trattamento.")),
     _p(_t("L'interessato può proporre altresì reclamo all'Autorità di controllo dello stato in cui risiede o lavora.")),
     _p(_t("Anche ai fini della normativa in materia di antiriciclaggio, i dati relativi alle prestazioni rientranti nella predetta disciplina legislativa verranno conservati per dieci anni dall'ultimazione della prestazione.")),
     _br(),
-    _secN('Consenso al trattamento dei dati'),
+    _secN(9, 'Consenso al trattamento dei dati'),
     _p(_t("Ai sensi dell'Art. 6, par. 1, lett. a) del Regolamento generale sulla protezione dei dati personali UE n. 2016/679, con l'apposizione della firma in calce al presente modulo, manifesta il consenso al trattamento dei dati nell'ambito delle finalità e modalità sopra richiamate. Tale consenso vale fino a revoca scritta da far pervenire tramite raccomandata con ricevuta di ritorno o a mezzo PEC.")),
     _br(),
-    _secN('Titolare del trattamento'),
+    _secN(10, 'Titolare del trattamento'),
     _p(_t('Titolare del trattamento è il Signor Luigi Impieri, C.F. MPRLGU72S12D086V, con domicilio presso Pro.Ges.S. S.r.l., C.F. e P. IVA 03546380134, con sede in Lecco (LC), Via Giuseppe Parini 29, PEC progess@arubapec.it.')),
     _br(),
-    _p(_t('Per ricevuta comunicazione e rilascio consenso')),
-    _br(),
-    ..._firme(proc, dataC),
+    _p(_t('Per ricevuta comunicazione e rilascio consenso'), { keepNext: true }),
+    ..._firme(proc, dataC, true),
   ]
 }
 
@@ -530,8 +549,8 @@ function _intro(proc, tipo) {
     _p([_t('Con il presente contratto, da valersi ad ogni effetto di legge, tra:')]),
     _br(),
     _p([_t('la '), _b(proc.tipo||''), _t(' '), _b('R.G. '+nrg+' - '+(proc.nome||'')),
-        _t(', C.F. e P.IVA '+(proc.cf||'')+(proc.piva?' P.IVA '+proc.piva:'')+', con sede legale in '+ind+
-        ', rappresentata in questa sede dal Curatore '), _b(proc.curatore||''),
+        _t((proc.piva && proc.piva !== proc.cf ? ', C.F. '+(proc.cf||'____________')+', P.IVA '+proc.piva : ', C.F. e P.IVA '+(proc.cf||'____________'))+', con sede legale in '+(ind||'____________________')+
+        ', rappresentata in questa sede dal '+_ruolo(proc)+' '), _b(proc.curatore||''),
         _t(' con sentenza n. '+(proc.sentenza_num||'_______')+' dal Tribunale di '+(proc.tribunale||'')+
         ', PEC della procedura '+(proc.pec||'')+' (di seguito "'), _b('Cliente'), _t('") da una parte')]),
     _br(), _p(_b('e')), _br(),
@@ -545,43 +564,48 @@ function _intro(proc, tipo) {
     _blt([_t("Pro.Ges.S. ha le competenze e gli strumenti per adempiere il suddetto incarico, quale soggetto specializzato ai sensi dell"), _t("'Art. 216 CCII;")]),
     _br(), _p(_t('Tutto ciò premesso, tra le Parti')), _br(),
     _p(_b('SI STIPULA E CONVIENE QUANTO SEGUE')), _br(),
-    _secN('PREMESSE'),
+    _secN(1, 'PREMESSE'),
     _p(_t('Le premesse costituiscono parte integrante e sostanziale del presente contratto.')),
     _br(),
-    _secN("OGGETTO DELL'INCARICO"),
+    _secN(2, "OGGETTO DELL'INCARICO"),
     _p(_t('Il Cliente conferisce incarico a Pro.Ges.S., la quale accetta di:')),
   ]
 }
 
-function _clausoleFinali(proc, dataC) {
+// Clausole 3-9, nell'ordine e con i numeri del mandato originale
+function _clausole(proc, dataC, servizi, compenso) {
   const nrg = (proc.num||'') + (proc.anno?'/'+proc.anno:'')
   return [
     _br(),
-    _secN('DURATA'),
+    _secN(3, 'DURATA'),
     _p(_t("La durata del presente contratto decorre dalla data della sua sottoscrizione sino all'espletamento dell'incarico, come sopra descritto.")),
     _br(),
-    _secN('OBBLIGHI DEL CLIENTE'),
+    _secN(4, 'OBBLIGHI DEL CLIENTE'),
     _p(_t("Il Cliente si impegna a trasmettere a Pro.Ges.S. i documenti necessari per l'espletamento dell'incarico affidato, fra cui:")),
     _blt(_t('Conferimento di incarico a Pro.Ges.S., sottoscritto dal Curatore e autorizzazione dal Giudice;')),
     _blt([_t("Programma di Liquidazione predisposto dal Curatore e vistato/autorizzato dal Sig. Giudice Delegato ai sensi dell"), _t(/controllata/i.test(proc.tipo||'') ? "'art. 272 c.c.i.i.;" : "'art. 213 c.c.i.i.;")]),
     _blt([_t("Autorizzazione alla vendita emessa dal Sig. Giudice Delegato, "), _b("con annessa nomina di Pro.Ges.S. quale soggetto autorizzato alla vendita"), _t(" dei beni della Procedura;")]),
     _p(_t("Tutta la documentazione sopra richiesta è da trasmettersi al seguente indirizzo di posta elettronica: procedure@progess-italia.it")),
     _br(),
-    _secN('MODIFICHE'),
+    _secN(5, 'OBBLIGHI DI PRO.GES.S.'),
+    _p(_t("Così come previsto dall'art. 2) del presente mandato, Pro.Ges.S. si impegna a:")),
+    ...servizi.map(x => _blt(_t(x))),
+    _br(),
+    _secN(6, 'COMPENSO'),
+    ...compenso,
+    _br(),
+    _secN(7, 'MODIFICHE'),
     _p(_t("Ogni modifica al presente contratto dovrà essere fatta per iscritto tra le Parti, a pena di nullità.")),
     _br(),
-    _secN('COMUNICAZIONI'),
+    _secN(8, 'COMUNICAZIONI'),
     _p(_t("Tutte le comunicazioni da eseguirsi in riferimento al presente mandato dovranno essere fatte per iscritto, a mezzo di posta elettronica certificata agli indirizzi indicati nelle premesse.")),
     _br(),
-    _secN('FORO COMPETENTE'),
+    _secN(9, 'FORO COMPETENTE'),
     _p(_t("Per qualsiasi controversia connessa al presente mandato sarà esclusivamente competente il Foro di Lecco, con esclusione di qualsivoglia foro alternativo applicabile per legge.")),
-    _br(),
     ..._firme(proc, dataC),
     _br(), _br(),
-    _p(_t("Si precisa che il presente contratto è stato discusso in ogni suo contenuto tra le Parti.")),
-    _br(),
-    _p([_t("Ad ogni modo, ai sensi e per gli effetti di cui all"), _t("'art. 1341 c.c., si approvano espressamente le clausole 3), 4), 6) e 9).")]),
-    _br(),
+    _p(_t("Si precisa che il presente contratto è stato discusso in ogni suo contenuto tra le Parti."), { keepNext: true }),
+    _p([_t("Ad ogni modo, ai sensi e per gli effetti di cui all"), _t("'art. 1341 c.c., si approvano espressamente le clausole 3), 4), 6) e 9).")], { keepNext: true }),
     ..._firme(proc, dataC),
     ..._informativa(proc, dataC),
   ]
@@ -614,11 +638,10 @@ async function _genMob(proc, opts, logoB64) {
     _pc(_b('MANDATO PER LA VENDITA DI BENI MOBILI', 28), { spacing: { before: 240, after: 240 } }),
     ..._intro(proc, 'mobili'), ...sp,
     _br(),
-    _p(_b('DATI DELLA PROCEDURA CONCORSUALE'), { alignment: _C }),
-    _br(),
+    _p(_b('DATI DELLA PROCEDURA CONCORSUALE'), { alignment: _C, keepNext: true, spacing: { after: 160 } }),
     _p([_t("Indicare se la procedura dispone di liquidità per il pagamento delle somme che verranno anticipate:   "), _b("SÌ"), _t("          NO")]),
     _br(),
-    _secN('Dati per fatturazione:'),
+    _p(_b('Dati per fatturazione:'), { keepNext: true }),
     _fatt(proc),
     _br(),
     _p([_t('PAGAMENTO mediante bonifico bancario su conto corrente intestato a "'), _b('Pro.Ges.S. S.r.l.'), _t('"')]),
@@ -626,14 +649,13 @@ async function _genMob(proc, opts, logoB64) {
     _p(_t('IBAN IT63J 03104 22903 000000820981')),
     _br(),
     _p([_t("Il pagamento della fattura dovrà essere effettuato entro e non oltre il termine di "), _b("30 (trenta)"), _t(" giorni dalla data di emissione della stessa. Qualora il pagamento non venga effettuato entro il suddetto termine, saranno applicati gli interessi di mora al tasso stabilito dal D.Lgs. n. 231 del 9 ottobre 2002.")]),
-    _br(),
-    _secN('COMPENSO'),
-    _p([_t("Per l"), _t("'espletamento dei servizi effettuati da Pro.Ges.S., quest"), _t("'ultima avrà diritto ad un compenso "), _b("pari "+compenso+"%"), _t(", oltre IVA, il quale andrà calcolato sul prezzo di aggiudicazione definitivo, per ogni lotto venduto e "), _b("sarà ad esclusivo carico dell"), _b("'aggiudicatario.")]),
-    _br(),
-    _p(_b('Costi a carico della Procedura:')),
-    _p([_t("Per il servizio di caricamento dei Lotti posti in vendita sulla piattaforma PVP e Progess Italia, Pro.Ges.S. avrà diritto ad un compenso ad "), _b("Euro "+(costoLotto||'25,00')+" oltre IVA"), _t(", per ciascun Lotto pubblicato.")]),
-    ...(hasRT ? [_p([_t("Acquisto della RT di pubblicazione "), _b("Euro "+rt), _t(" oltre commissioni bancarie per l"), _t("'acquisto (per i beni mobili registrati).")])] : []),
-    ..._clausoleFinali(proc, dataContratto),
+    ..._clausole(proc, dataContratto, servizi, [
+      _p([_t("Per l"), _t("'espletamento dei servizi effettuati da Pro.Ges.S., quest"), _t("'ultima avrà diritto ad un compenso "), _b("pari "+compenso+"%"), _t(", oltre IVA, il quale andrà calcolato sul prezzo di aggiudicazione definitivo, per ogni lotto venduto e "), _b("sarà ad esclusivo carico dell"), _b("'aggiudicatario.")]),
+      _br(),
+      _p(_b('Costi a carico della Procedura:')),
+      _p([_t("Per il servizio di caricamento dei Lotti posti in vendita sulla piattaforma PVP e Progess Italia, Pro.Ges.S. avrà diritto ad un compenso ad "), _b("Euro "+(costoLotto||'25,00')+" oltre IVA"), _t(", per ciascun Lotto pubblicato.")]),
+      ...(hasRT ? [_p([_t("Acquisto della RT di pubblicazione "), _b("Euro "+rt), _t(" oltre commissioni bancarie per l"), _t("'acquisto (per i beni mobili registrati).")])] : []),
+    ]),
   ]}] })
   return Packer.toBlob(doc)
 }
@@ -652,11 +674,10 @@ async function _genImm(proc, opts, logoB64) {
     _pc(_b('MANDATO PER LA VENDITA DI BENI IMMOBILI', 28), { spacing: { before: 240, after: 240 } }),
     ..._intro(proc, 'immobili'), ...sp,
     _br(),
-    _p(_b('DATI DELLA PROCEDURA CONCORSUALE'), { alignment: _C }),
-    _br(),
+    _p(_b('DATI DELLA PROCEDURA CONCORSUALE'), { alignment: _C, keepNext: true, spacing: { after: 160 } }),
     _p([_t("Indicare se la procedura dispone di liquidità per il pagamento delle somme che verranno anticipate:   "), _b("SÌ"), _t("          NO")]),
     _br(),
-    _secN('Dati per fatturazione:'),
+    _p(_b('Dati per fatturazione:'), { keepNext: true }),
     _fatt(proc),
     _br(),
     _p([_t('PAGAMENTO mediante bonifico bancario su conto corrente intestato a "'), _b('Pro.Ges.S. S.r.l.'), _t('"')]),
@@ -667,13 +688,12 @@ async function _genImm(proc, opts, logoB64) {
     _br(),
     ...(iban ? [_p([_t('IBAN procedura (per trasferimento somme): '), _b(iban)])] : []),
     ...(dataAut ? [_p([_t('Data autorizzazione Giudice Delegato: '), _b(_fmtD(dataAut))])] : []),
-    _br(),
-    _secN('COMPENSO'),
-    _p(_t("Per l'espletamento dei servizi, per ogni lotto venduto, Pro.Ges.S. avrà diritto ad un compenso calcolato a SCAGLIONI sul valore di aggiudicazione definitivo, OLTRE IVA, a esclusivo carico dell'aggiudicatario:")),
-    _br(), tblS, _br(),
-    _p(_b('Costi a carico della Procedura:')),
-    _p([_t("Caricamento lotti su PVP e Progess Italia: "), _b("Euro "+(costoLotto||'25,00')+" oltre IVA"), _t(", per ciascun lotto.")]),
-    ..._clausoleFinali(proc, dataContratto),
+    ..._clausole(proc, dataContratto, servizi, [
+      _p(_t("Per l'espletamento dei servizi, per ogni lotto venduto, Pro.Ges.S. avrà diritto ad un compenso calcolato a SCAGLIONI sul valore di aggiudicazione definitivo, OLTRE IVA, a esclusivo carico dell'aggiudicatario:")),
+      _br(), tblS, _br(),
+      _p(_b('Costi a carico della Procedura:')),
+      _p([_t("Caricamento lotti su PVP e Progess Italia: "), _b("Euro "+(costoLotto||'25,00')+" oltre IVA"), _t(", per ciascun lotto.")]),
+    ]),
   ]}] })
   return Packer.toBlob(doc)
 }
@@ -1257,7 +1277,7 @@ export default function ProceduraDetail() {
     if (!confirm(`Impostare la procedura come "${nuovoStato}"?`)) return
     const { data, error } = await supabase.from('procedure').update({ status: nuovoStato }).eq('id', id).select('*, sedi(*)').single()
     if (error) { notify('Errore: ' + error.message, 'err'); return }
-    setProc(data); setCurrentProc(data)
+    setProc(normProc(data)); setCurrentProc(normProc(data))
     notify('Stato aggiornato: ' + nuovoStato, 'ok')
   }
 
@@ -1273,7 +1293,7 @@ export default function ProceduraDetail() {
   useEffect(() => {
     supabase.from('procedure').select('*, sedi(*)').eq('id', id).single().then(({ data, error }) => {
       if (error) { notify('Procedura non trovata', 'err'); navigate('/procedure'); return }
-      setProc(data); setCurrentProc(data); setLoading(false)
+      setProc(normProc(data)); setCurrentProc(normProc(data)); setLoading(false)
     })
   }, [id])
 

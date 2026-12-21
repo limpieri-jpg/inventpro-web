@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore'
 import { Topbar, Spinner, Empty } from '../components/layout'
 import { supabase } from '../lib/supabase'
+import { fmtTipo } from '../lib/tipo'
 import { Plus, ArrowRight, Package, Layers, Gavel, FileText } from 'lucide-react'
 
 function fmtEur(n) {
@@ -136,7 +137,7 @@ export default function Dashboard() {
                   return (
                     <tr key={p.id} onClick={() => { setCurrentProc(p); navigate(`/procedure/${p.id}`) }}>
                       <td style={{ fontWeight: 500 }}>{p.nome}</td>
-                      <td className="muted">{p.tipo}</td>
+                      <td className="muted">{fmtTipo(p.tipo)}</td>
                       <td className="muted">{p.tribunale || '—'}</td>
                       <td className="mono">{p.n_articoli || 0}</td>
                       <td className="mono">{fmtEur(p.totale_val_giud)}</td>

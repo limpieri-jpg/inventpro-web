@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
 import { useBozze } from './useBozze'
+import { normProc } from '../lib/tipo'
 
 export const useStore = create((set, get) => ({
   // Auth
@@ -19,7 +20,7 @@ export const useStore = create((set, get) => ({
   setProfile: (profile) => set({ profile }),
   setLoading: (loading) => set({ loading }),
 
-  setCurrentProc: (proc) => set({ currentProc: proc }),
+  setCurrentProc: (proc) => set({ currentProc: normProc(proc) }),
 
   // ── Toast ─────────────────────────────────────
   notify: (msg, type = 'ok', duration = 3000) => {
@@ -128,8 +129,8 @@ export const useStore = create((set, get) => ({
       .eq('id', id)
       .single()
     if (error) throw error
-    set({ currentProc: data })
-    return data
+    set({ currentProc: normProc(data) })
+    return normProc(data)
   },
 
   // ── Articoli ──────────────────────────────────

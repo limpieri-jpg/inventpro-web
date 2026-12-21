@@ -775,7 +775,6 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
         if (av.data_asta)             setDataAsta(av.data_asta)
         if (av.ora_asta)              setOraAsta(av.ora_asta)
         if (av.data_avviso)           setDataTermine(av.data_avviso)
-        setTermineOfferte('')   // non salvato in bozza: va reinserito
         if (av.durata_rilancio)       setDurataRilancio(av.durata_rilancio)
         if (av.prezzo_base)           setPrezzoBase_(av.prezzo_base)
         if (av.offerta_minima)        setOffertaMinima_(av.offerta_minima)
@@ -801,7 +800,12 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
         }
         if (av.offerta_irrev_importo) setOffertaIrrevImporto(av.offerta_irrev_importo)
         if (av.testo_avvisa)          setTestoOfferta(av.testo_avvisa)
-        if (av.lotti_manual)          try { setLotti(JSON.parse(av.lotti_manual)) } catch(e) {}
+        // Il termine offerte viaggia dentro lotti_manual: la tabella avvisi non ha una colonna dedicata.
+        // Bozze salvate prima di questa modifica: campo vuoto, da reinserire
+        let lm = null
+        try { lm = JSON.parse(av.lotti_manual || 'null') } catch(e) {}
+        setTermineOfferte(lm?.[0]?._termineOfferte || '')
+        if (lm) setLotti(lm)
         if (av.lotti_ids?.length)     { setLottiDbSel(av.lotti_ids); setLottiMode('db') }
         setAvvisoId(av.id)
       } else {
@@ -922,7 +926,7 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
         offerta_irrev_data: nn(offertaIrrevData),
         offerta_irrev_importo: nn(offertaIrrevImporto),
         testo_avvisa: nn(testoOfferta),
-        lotti_manual: JSON.stringify(lotti), lotti_ids: lottiDbSel,
+        lotti_manual: JSON.stringify(lotti.map((l, i) => i === 0 ? { ...l, _termineOfferte: termineOfferte } : l)), lotti_ids: lottiDbSel,
         status: 'bozza',
       }
       let res

@@ -4,6 +4,7 @@ import { useStore } from '../store/useStore'
 import { Topbar, Spinner, Empty, Modal } from '../components/layout'
 import { Plus, Search, Filter } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { fmtTipo } from '../lib/tipo'
 
 function fmtEur(n) {
   if (n === null || n === undefined || n === '') return '—'
@@ -338,7 +339,7 @@ export default function ProcedureList() {
                         navigate(`/procedure/${p.id}`)
                       }}>
                         <td style={{ fontWeight: 500 }}>{p.nome}</td>
-                        <td className="muted">{p.tipo}</td>
+                        <td className="muted">{fmtTipo(p.tipo)}</td>
                         <td className="mono">{p.num}{p.anno ? `/${p.anno}` : ''}</td>
                         <td className="muted">{p.tribunale || '—'}</td>
                         <td className="mono">{p.n_articoli || 0}</td>

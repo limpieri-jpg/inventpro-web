@@ -4,6 +4,7 @@ import { useStore } from '../store/useStore'
 import { Topbar, Spinner, Modal, Empty } from '../components/layout'
 import { supabase } from '../lib/supabase'
 import { callAI } from '../lib/ai'
+import { useBozze, chiaveBozza } from '../store/useBozze'
 import { Plus, Trash2, Edit, Package, ChevronDown, ChevronUp, Sparkles } from 'lucide-react'
 
 function fmtEur(n) {
@@ -16,12 +17,27 @@ function fmtEur(n) {
 }
 
 // ── Form lotto ───────────────────────────────────────────────────────
-function LottoForm({ lotto, procId, articoliDisponibili, articoliUsati, onSave, onClose }) {
+function LottoForm({ lotto, procId, articoliDisponibili, articoliUsati, onSave, onAnnulla }) {
   const { notify } = useStore()
-  const [form, setForm] = useState({ numero: '', nome: '', descrizione: '', note: '', prezzo_base: '', offerta_minima: '', rilancio_min: '', ...lotto })
-  const [selArticoli, setSelArticoli] = useState([])
+  const formIniziale = { numero: '', nome: '', descrizione: '', note: '', prezzo_base: '', offerta_minima: '', rilancio_min: '', ...lotto }
+  // Come per gli articoli, i dati stanno nella bozza e sopravvivono al cambio pagina
+  const [{ key, token, ripristinata }] = useState(() => {
+    const k = chiaveBozza('lotti-' + procId, lotto?.id)
+    const giaPresente = !!useBozze.getState().bozze[k]?.modificata
+    useBozze.getState().apri(k, { form: formIniziale, selArticoli: lotto?.articolo_ids || [], lotto: lotto || null, analyzing: false })
+    return { key: k, token: useBozze.getState().bozze[k].token, ripristinata: giaPresente }
+  })
+  const { form, selArticoli, analyzing: generandoDesc } = useBozze(s => s.bozze[key]) || { form: formIniziale, selArticoli: [] }
+  const agg = (fn) => useBozze.getState().aggiorna(key, token, fn)
+  const setForm = (fn) => agg(b => ({ form: fn(b.form), modificata: true }))
+  const setGenerandoDesc = (v) => agg(() => ({ analyzing: v }))
   const [saving, setSaving] = useState(false)
-  const [generandoDesc, setGenerandoDesc] = useState(false)
+  // Cambiando gli articoli il prezzo base si ricalcola; aprendo il lotto resta quello salvato
+  const setSelArticoli = (fn) => agg(b => {
+    const sel = fn(b.selArticoli)
+    const tot = articoliDisponibili.filter(a => sel.includes(a.id)).reduce((s, a) => s + Number(a.val_giud || 0) * Number(a.qta || 1), 0)
+    return { selArticoli: sel, form: tot > 0 ? { ...b.form, prezzo_base: Math.round(tot).toString() } : b.form, modificata: true }
+  })
 
   const generaDescrizione = async () => {
     const arts = articoliDisponibili.filter(a => selArticoli.includes(a.id))
@@ -51,9 +67,9 @@ function LottoForm({ lotto, procId, articoliDisponibili, articoliUsati, onSave, 
 
 
   useEffect(() => {
-    if (lotto?.id) {
+    if (lotto?.id && !ripristinata) {
       supabase.from('lotti_articoli').select('articolo_id').eq('lotto_id', lotto.id)
-        .then(({ data }) => { if (data) setSelArticoli(data.map(r => r.articolo_id)) })
+        .then(({ data }) => { if (data) agg(b => b.modificata ? {} : { selArticoli: data.map(r => r.articolo_id) }) })
     }
   }, [lotto?.id])
 
@@ -87,6 +103,7 @@ function LottoForm({ lotto, procId, articoliDisponibili, articoliUsati, onSave, 
         if (insErr) throw insErr
       }
       notify('Lotto salvato', 'ok')
+      useBozze.getState().elimina(key)
       onSave()
     } catch (e) { notify('Errore: ' + e.message, 'err') }
     finally { setSaving(false) }
@@ -96,15 +113,13 @@ function LottoForm({ lotto, procId, articoliDisponibili, articoliUsati, onSave, 
     .filter(a => selArticoli.includes(a.id))
     .reduce((s, a) => s + (Number(a.val_giud || 0) * Number(a.qta || 1)), 0)
 
-  // Aggiorna prezzo base automaticamente quando cambiano gli articoli selezionati
-  useEffect(() => {
-    if (totValore > 0) {
-      setForm(f => ({ ...f, prezzo_base: Math.round(totValore).toString() }))
-    }
-  }, [totValore])
-
   return (
     <>
+      {ripristinata && (
+        <div className="alert alert-warn" style={{ marginBottom: 16 }}>
+          Bozza ripristinata: i dati non erano ancora stati salvati. Premi "Annulla" per scartarla.
+        </div>
+      )}
       <div className="form-grid">
         <div className="form-section">Dati lotto</div>
         <div className="form-group">
@@ -154,7 +169,7 @@ function LottoForm({ lotto, procId, articoliDisponibili, articoliUsati, onSave, 
                 <div onClick={() => {
                   const liberi = articoliDisponibili.filter(a => !(articoliUsati||[]).includes(a.id))
                   const tuttiSel = liberi.every(a => selArticoli.includes(a.id))
-                  setSelArticoli(tuttiSel ? [] : liberi.map(a => a.id))
+                  setSelArticoli(() => tuttiSel ? [] : liberi.map(a => a.id))
                 }} style={{display:'flex',alignItems:'center',gap:8,cursor:'pointer',fontSize:12,color:'var(--text2)',userSelect:'none'}}>
                   <div style={{
                     width:16,height:16,borderRadius:4,flexShrink:0,
@@ -204,7 +219,7 @@ function LottoForm({ lotto, procId, articoliDisponibili, articoliUsati, onSave, 
         </div>
       </div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 8 }}>
-        <button className="btn btn-ghost" onClick={onClose}>Annulla</button>
+        <button className="btn btn-ghost" onClick={() => { useBozze.getState().elimina(key); onAnnulla() }}>Annulla</button>
         <button className="btn btn-primary" onClick={handleSave} disabled={saving}>{saving ? 'Salvataggio…' : lotto?.id ? 'Aggiorna lotto' : 'Crea lotto'}</button>
       </div>
     </>
@@ -290,6 +305,18 @@ export default function Lotti() {
     loadAll()
   }, [currentProc])
 
+  // Rientrando nella pagina riapre il lotto che si stava compilando
+  useEffect(() => {
+    if (!currentProc || loading) return
+    const b = useBozze.getState().daRiaprire('lotti-' + currentProc.id)
+    if (b) { setEditLotto(b.lotto); setShowForm(true) }
+  }, [currentProc?.id, loading])
+
+  const chiudiForm = () => {
+    useBozze.getState().chiudi(chiaveBozza('lotti-' + currentProc.id, editLotto?.id))
+    setShowForm(false)
+  }
+
   const loadAll = async () => {
     setLoading(true)
     const [{ data: lottiData }, { data: artsData }] = await Promise.all([
@@ -351,7 +378,7 @@ export default function Lotti() {
         )}
       </div>
 
-      <Modal open={showForm} onClose={() => setShowForm(false)} title={editLotto ? `Modifica lotto ${editLotto.numero}` : 'Nuovo lotto'} wide>
+      <Modal open={showForm} onClose={chiudiForm} title={editLotto ? `Modifica lotto ${editLotto.numero}` : 'Nuovo lotto'} wide>
         <LottoForm
           lotto={editLotto}
           procId={currentProc.id}
@@ -359,7 +386,7 @@ export default function Lotti() {
           articoliUsati={lotti
             .filter(l => !editLotto || l.id !== editLotto.id)
             .flatMap(l => l.articolo_ids || [])}
-          onClose={() => setShowForm(false)}
+          onAnnulla={() => setShowForm(false)}
           onSave={() => { setShowForm(false); loadAll() }}
         />
       </Modal>

@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore'
 import { Topbar, Spinner, Modal, Empty } from '../components/layout'
 import { supabase } from '../lib/supabase'
+import { fmtTipo } from '../lib/tipo'
 import { Plus, Edit, Trash2, FileText, Sparkles, Download } from 'lucide-react'
 
 const TIPI_DOC = [
@@ -53,7 +54,7 @@ ${[
   'Genera SOLO il corpo del testo, senza titoli o note. 400-600 parole.',
 ].join('\n')}
 
-PROCEDURA: ${proc.tipo || ''} "${proc.nome || ''}" n. ${proc.num || ''}/${proc.anno || ''}, Tribunale di ${proc.tribunale || ''}
+PROCEDURA: ${fmtTipo(proc.tipo)} "${proc.nome || ''}" n. ${proc.num || ''}/${proc.anno || ''}, Tribunale di ${proc.tribunale || ''}
 CURATORE: ${proc.curatore || ''}
 SEZIONE DA REDIGERE: ${sez.label} (${tipo.art})
 ISTRUZIONI SPECIFICHE: ${sez.hint}
