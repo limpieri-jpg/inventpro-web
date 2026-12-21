@@ -578,12 +578,12 @@ function _recessoAnticipato(tipo) {
   return [
     _br(),
     _p(_t("Qualora Pro.Ges.S. non abbia terminato l'attività di liquidazione dei beni "+tipo+" e il Cliente decidesse di recedere anticipatamente dal presente contratto, quest'ultimo si impegna fin da subito a corrispondere a Pro.Ges.S. una somma che verrà quantificata in base al lavoro effettivamente svolto sino al momento del recesso.")),
-    _p(_t("Le anticipazioni e la somma concordata tra le parti saranno corrisposte dal Cliente entro 20 giorni dall'emissione della fattura.")),
+    _p(_t("Le anticipazioni e la somma concordata tra le parti saranno corrisposte dal Cliente entro 30 giorni dall'emissione della fattura.")),
   ]
 }
 const _STOP_PUBBL = "Pro.Ges.S. non effettuerà pubblicazioni relative alla procedura sopra indicata qualora, alla data della richiesta, sussistano crediti nei confronti dell'intestatario della fattura per precedenti pubblicazioni della stessa."
 
-function _clausole(proc, dataC, servizi, compenso) {
+function _clausole(proc, dataC, servizi, compenso, stopPubbl) {
   const nrg = (proc.num||'') + (proc.anno?'/'+proc.anno:'')
   return [
     _br(),
@@ -617,7 +617,7 @@ function _clausole(proc, dataC, servizi, compenso) {
     ..._firme(proc, dataC),
     _br(), _br(),
     _p(_t("Si precisa che il presente contratto è stato discusso in ogni suo contenuto tra le Parti."), { keepNext: true }),
-    _p([_t("Ad ogni modo, ai sensi e per gli effetti di cui all"), _t("'art. 1341 c.c., si approvano espressamente le clausole 3), 4), 6) e 9).")], { keepNext: true }),
+    _p([_t("Ad ogni modo, ai sensi e per gli effetti di cui all"), _t("'art. 1341 c.c., si approvano espressamente le clausole 3), 4), 6) e 9)"+(stopPubbl ? ", nonché la condizione, riportata nella sezione \"Dati della procedura concorsuale\", in base alla quale Pro.Ges.S. non effettua pubblicazioni in presenza di crediti per precedenti pubblicazioni non pagate" : "")+".")], { keepNext: true }),
     ..._firme(proc, dataC),
     ..._informativa(proc, dataC),
   ]
@@ -669,7 +669,7 @@ async function _genMob(proc, opts, logoB64) {
       _p([_t("Per il servizio di caricamento dei Lotti posti in vendita sulla piattaforma PVP e Progess Italia, Pro.Ges.S. avrà diritto ad un compenso ad "), _b("Euro "+(costoLotto||'25,00')+" oltre IVA"), _t(", per ciascun Lotto pubblicato.")]),
       ...(hasRT ? [_p([_t("Acquisto della RT di pubblicazione "), _b("Euro "+rt), _t(" oltre commissioni bancarie per l"), _t("'acquisto (per i beni mobili registrati).")])] : []),
       ...(recesso ? _recessoAnticipato('mobili') : []),
-    ]),
+    ], stopPubbl),
   ]}] })
   return Packer.toBlob(doc)
 }
@@ -709,7 +709,7 @@ async function _genImm(proc, opts, logoB64) {
       _p(_b('Costi a carico della Procedura:')),
       _p([_t("Caricamento lotti su PVP e Progess Italia: "), _b("Euro "+(costoLotto||'25,00')+" oltre IVA"), _t(", per ciascun lotto.")]),
       ...(recesso ? _recessoAnticipato('immobili') : []),
-    ]),
+    ], stopPubbl),
   ]}] })
   return Packer.toBlob(doc)
 }
@@ -779,7 +779,7 @@ function WizardMandato({ tipo, proc, onClose }) {
         </>)}
         <label className="form-col-full" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, cursor: 'pointer', fontSize: 13 }}>
           <input type="checkbox" checked={recesso} onChange={e => setRecesso(e.target.checked)} style={{ marginTop: 2 }} />
-          <span>Clausola 6: includi la somma dovuta in caso di recesso anticipato del Cliente (pagamento entro 20 giorni)</span>
+          <span>Clausola 6: includi la somma dovuta in caso di recesso anticipato del Cliente (pagamento entro 30 giorni)</span>
         </label>
         <label className="form-col-full" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, cursor: 'pointer', fontSize: 13 }}>
           <input type="checkbox" checked={stopPubbl} onChange={e => setStopPubbl(e.target.checked)} style={{ marginTop: 2 }} />
