@@ -177,7 +177,7 @@ Rispondi SOLO con JSON valido (no markdown, no commenti):
     if (!form.desc_breve) { notify('Inserisci la descrizione', 'warn'); return }
     setSaving(true)
     try {
-      const {id:_id, created_at, updated_at, prima_foto_path, prima_foto_url, n_foto, ...payload} = form
+      const {id:_id, created_at, updated_at, prima_foto_path, prima_foto_url, n_foto, foto_url, foto_list, ...payload} = form
       let saved
       if (articolo?.id) {
         const {data, error} = await supabase.from('articoli').update(payload).eq('id', articolo.id).select().single()
@@ -647,19 +647,9 @@ Rispondi SOLO con il codice, nessun altro testo.`
       let ok = 0
       for (const a of arts) {
         try {
-          const userMsg = `Tipologia: ${a.tipologia_siecic}\nSottocategoria: ${a.sottocategoria}\nDescrizione: ${a.desc_breve || '(non disponibile)'}\n\nCodice SIECIC?`
-          const res = await fetch('https://api.anthropic.com/v1/messages', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              model: 'claude-sonnet-5-5',
-              max_tokens: 20,
-              system: SIECIC_SYSTEM,
-              messages: [{ role: 'user', content: userMsg }]
-            })
-          })
-          const json = await res.json()
-          const cod = json.content?.[0]?.text?.trim() || getCodSiecic(a.tipologia_siecic, a.sottocategoria)
+          const userMsg = `${SIECIC_SYSTEM}\n\nTipologia: ${a.tipologia_siecic}\nSottocategoria: ${a.sottocategoria}\nDescrizione: ${a.desc_breve || '(non disponibile)'}\n\nCodice SIECIC?`
+          const testo = await callAI({ messages: [{ role: 'user', content: userMsg }], max_tokens: 20 })
+          const cod = testo?.trim() || getCodSiecic(a.tipologia_siecic, a.sottocategoria)
           await supabase.from('articoli').update({ codice_siecic: cod }).eq('id', a.id)
           ok++
         } catch {
@@ -763,7 +753,7 @@ Rispondi SOLO con il codice, nessun altro testo.`
         if (a.note) metaRight += '<tr><td class="lbl" style="vertical-align:top">Note:</td><td>' + a.note + '</td></tr>'
         const valoreHdr = estimativo ? '<div style="margin-left:auto;font-size:11px;font-weight:700;padding:0 10px;white-space:nowrap">Stima: ' + fmtEurLocal(vg) + '</div>' : ''
         let photosHtml = ''
-        const artFotos = fotoPerArticolo[a.id] || (a.prima_foto_url ? [a.prima_foto_url] : [])
+        const artFotos = fotoPerArticolo[a.id] || (a.foto_url ? [a.foto_url] : [])
         if (artFotos.length > 0) photosHtml = '<div class="photos-wrap"><div class="photos-lbl"><b>Fotografie:</b></div><div class="photos-row">' + artFotos.map(url => '<img src="' + url + '" class="photo">').join('') + '</div></div>'
         return '<div class="card"><div class="card-hdr"><div class="card-num">' + (i + 1) + '</div><div class="card-title">' + (a.desc_breve || 'Articolo ' + (i + 1)) + '</div>' + valoreHdr + '</div>'
           + '<table class="card-body"><tr>'
@@ -915,8 +905,8 @@ Rispondi SOLO con il codice, nessun altro testo.`
                   {paginated.map(a => (
                     <tr key={a.id} onClick={() => isAdmin && ( setEditArticolo(a), setShowForm(true) )} style={{cursor: isAdmin ? "pointer" : "default"}}>
                       <td onClick={e => e.stopPropagation()}>
-                        {a.prima_foto_url
-                          ? <img src={a.prima_foto_url} alt="" style={{ width: 36, height: 36, objectFit: 'cover', borderRadius: 4, border: '1px solid var(--border)' }} />
+                        {a.foto_url
+                          ? <img src={a.foto_url} alt="" style={{ width: 36, height: 36, objectFit: 'cover', borderRadius: 4, border: '1px solid var(--border)' }} />
                           : <div style={{ width: 36, height: 36, background: 'var(--bg3)', borderRadius: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16 }}>📦</div>
                         }
                       </td>

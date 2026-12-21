@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore'
 import { Topbar, Spinner, Modal, Empty } from '../components/layout'
 import { supabase } from '../lib/supabase'
+import { callAI } from '../lib/ai'
 import { ArrowLeft, Edit, MapPin, Package, Layers, FileText, Plus, Trash2, Download, Archive, Image } from 'lucide-react'
 import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, AlignmentType, BorderStyle, WidthType, ShadingType, LevelFormat, ImageRun, Header, Footer } from 'docx'
 
@@ -1055,8 +1056,7 @@ function TabRelazioneStima({ proc }) {
     setGenerating(true)
     let testoAI = ''
     try {
-      const apiKey = localStorage.getItem('ip_apikey') || ''
-      if (apiKey && apiKey.length >= 20) {
+      try {
         setGenStep('ai')
         const nrg = (proc.num||'') + (proc.anno ? '/'+proc.anno : '')
         const totVG = articoli.reduce((s,a) => s + parseFloat(a.val_giud||0)*parseFloat(a.qta||1), 0)
@@ -1094,16 +1094,10 @@ function TabRelazioneStima({ proc }) {
           + '## 6. ANALISI MACROECONOMICA DEL SETTORE\n'
           + '## 7. CRITERI DI STIMA\n'
           + '## 10. CONCLUSIONI'
-        const res = await fetch('https://api.anthropic.com/v1/messages', {
-          method: 'POST',
-          headers: { 'Content-Type':'application/json', 'x-api-key':apiKey, 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true' },
-          body: JSON.stringify({ model:'claude-sonnet-5-5', max_tokens:3000, messages:[{ role:'user', content:prompt }] })
-        })
-        const data = await res.json()
-        testoAI = data.content?.[0]?.text || ''
+        testoAI = await callAI({ messages:[{ role:'user', content:prompt }], max_tokens:3000 })
         if (!testoAI) notify('AI non ha risposto — uso testo predefinito', 'warn', 3000)
-      } else {
-        notify('Chiave API non configurata: documento con testo predefinito', 'warn', 4000)
+      } catch {
+        notify('AI non disponibile: documento con testo predefinito', 'warn', 4000)
       }
       setGenStep('docx')
       const logo = localStorage.getItem('ip_logo') || null
@@ -1232,9 +1226,7 @@ function TabRelazioneStima({ proc }) {
           {generating ? 'In corso…' : '✦ Genera Relazione di Stima (.docx)'}
         </button>
         <div style={{ fontSize:11, color:'var(--text3)' }}>
-          {localStorage.getItem('ip_apikey')
-            ? "L'AI genererà automaticamente il testo forense prima di creare il documento."
-            : '⚠️ Configura la chiave API in Impostazioni per attivare la generazione AI del testo.'}
+          L'AI genererà automaticamente il testo forense prima di creare il documento.
         </div>
       </div>
     </div>
