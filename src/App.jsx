@@ -152,7 +152,9 @@ export default function App() {
       if (event === 'SIGNED_IN' && session?.user) {
         setUser(session.user)
         fetchProfile(session.user.id)
-        navigate('/')
+        // Supabase emette SIGNED_IN anche quando si torna sulla scheda del browser:
+        // si va alla Dashboard solo se si arriva davvero dalla pagina di login
+        if (window.location.pathname.replace(/\/$/, '').endsWith('/login')) navigate('/')
       } else if (event === 'SIGNED_OUT') {
         setUser(null)
         setProfile(null)

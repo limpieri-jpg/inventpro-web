@@ -4,10 +4,10 @@ import { supabase } from '../lib/supabase'
 import { Topbar } from '../components/layout'
 
 const TIPO_MAP = {
-  'Liquidazione giudiziale':       'liquidazione_giudiziale',
-  'Liquidazione controllata':      'liquidazione_controllata',
-  'Concordato preventivo':         'concordato_preventivo',
-  'Amministrazione straordinaria': 'amministrazione_straordinaria',
+  'Liquidazione giudiziale':       'Liquidazione Giudiziale',
+  'Liquidazione controllata':      'Liquidazione Controllata',
+  'Concordato preventivo':         'Concordato Preventivo',
+  'Amministrazione straordinaria': 'Amministrazione Straordinaria',
 }
 
 export default function Migrazione() {
@@ -54,7 +54,7 @@ export default function Migrazione() {
       try {
         const payload = {
           nome:           p.nome            || '',
-          tipo:           TIPO_MAP[p.tipo]  || 'liquidazione_giudiziale',
+          tipo:           TIPO_MAP[p.tipo]  || 'Liquidazione Giudiziale',
           num:            p.num             || '',
           tribunale:      p.tribunale       || '',
           giudice:        p.giudice         || '',

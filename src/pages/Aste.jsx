@@ -167,6 +167,7 @@ async function genAvviso(proc, lotti, opts, logoB64) {
   const cau      = cauzione || '10'
   const dir      = dirittiAsta || '2'
   const saldo    = termSaldo || '120'
+  const minRil   = (!durataRilancio || String(durataRilancio) === '1') ? '1 (uno) minuto' : durataRilancio + ' minuti'
   const nEsp     = nEsperimento ? nEsperimento + '\u00b0 ESPERIMENTO DI VENDITA' : ''
 
   // IBAN da settings (fallback ai valori hardcoded)
@@ -197,10 +198,10 @@ async function genAvviso(proc, lotti, opts, logoB64) {
           ? 'La vendita, con modalit\u00e0 di vendita \u201casincrona telematica\u201d, nonch\u00e9 \u201casta a tempo\u201d, sar\u00e0 avviata dal giorno ' + fmtDT(dataAsta, oraAsta) + ' (avvio gara ore ' + (oraAsta||'12:00') + ') al giorno ' + fmtDT(dataTermine, oraTermine) + ' (termine gara ore ' + (oraTermine||'12:00') + ') e sar\u00e0 accessibile sul sito di gara del Soggetto Specializzato alla Vendita Procedure Gestite e Servizi S.r.l. \u2013 PRO.GES.S. www.astemagazine.com, oltre che sul sito www.progess-italia.it, per i seguenti lotti:'
           : 'La vendita, con modalit\u00e0 di vendita \u201csincrona telematica\u201d, si terr\u00e0 il giorno ' + fmtDT(dataAsta, oraAsta) + ' accessibile sul sito di gara del Soggetto Specializzato alla Vendita Procedure Gestite e Servizi S.r.l. \u2013 PRO.GES.S. www.astemagazine.com, oltre che sul sito www.progess-italia.it.')
       : (isAsin
-          ? 'La vendita, con modalit\u00e0 di vendita \u201cASINCRONA TELEMATICA\u201d, si terr\u00e0 dal giorno ' + fmtDT(dataAsta, oraAsta) + ' al giorno ' + fmtDT(dataTermine, oraTermine) + ' tramite la piattaforma di gara \u201cProgess Italia\u201d autorizzata dal Ministero della Giustizia PGT n. 51 del 15/05/2019 \u2013 www.progess-italia.it.'
+          ? 'La vendita, con modalit\u00e0 di vendita \u201cASINCRONA TELEMATICA\u201d, si terr\u00e0 dal giorno ' + fmtDT(dataAsta, oraAsta) + ' al giorno ' + fmtDT(dataTermine, oraTermine) + ' tramite la piattaforma di gara \u201cProgess Italia\u201d autorizzata dal Ministero della Giustizia PDG n. 51 del 15/05/2019 \u2013 www.progess-italia.it.'
           : isMista
           ? 'La vendita, con modalit\u00e0 di vendita \u201cSINCRONA MISTA\u201d, si terr\u00e0 il giorno ' + fmtDT(dataAsta, oraAsta) + ' presso la sala d\u2019aste del Soggetto Specializzato alla Vendita \u201cPro.Ges.S. S.r.l.\u201d - Via Giuseppe Parini n.ro 29 - Lecco (Lc).'
-          : 'La vendita, con modalit\u00e0 di vendita \u201cSINCRONA TELEMATICA\u201d, si terr\u00e0 il giorno ' + fmtDT(dataAsta, oraAsta) + ' tramite la piattaforma di gara \u201cProgess Italia\u201d autorizzata dal Ministero della Giustizia PGT n. 51 del 15/05/2019 \u2013 www.progess-italia.it.')
+          : 'La vendita, con modalit\u00e0 di vendita \u201cSINCRONA TELEMATICA\u201d, si terr\u00e0 il giorno ' + fmtDT(dataAsta, oraAsta) + ' tramite la piattaforma di gara \u201cProgess Italia\u201d autorizzata dal Ministero della Giustizia PDG n. 51 del 15/05/2019 \u2013 www.progess-italia.it.')
     pAvvisa = [P([T(' ' + testoOfferta.trim())]), BR(), P([T(testoDate)])]
   } else if (isAMag) {
     pAvvisa = P([
@@ -211,10 +212,10 @@ async function genAvviso(proc, lotti, opts, logoB64) {
   } else {
     pAvvisa = P([
       T(isAsin && !isMista
-        ? 'Del farsi luogo alla vendita dei beni di pertinenza della procedura in epigrafe, con modalit\u00e0 di vendita \u201cASINCRONA TELEMATICA\u201d, tramite la piattaforma di gara \u201cProgess Italia\u201d autorizzata dal Ministero della Giustizia PGT n. 51 del 15/05/2019 \u2013 www.progess-italia.it. La gara si terr\u00e0 dal giorno ' + fmtDT(dataAsta, oraAsta) + ' al giorno ' + fmtDT(dataTermine, oraTermine) + '.'
+        ? 'Del farsi luogo alla vendita dei beni di pertinenza della procedura in epigrafe, con modalit\u00e0 di vendita \u201cASINCRONA TELEMATICA\u201d, tramite la piattaforma di gara \u201cProgess Italia\u201d autorizzata dal Ministero della Giustizia PDG n. 51 del 15/05/2019 \u2013 www.progess-italia.it. La gara si terr\u00e0 dal giorno ' + fmtDT(dataAsta, oraAsta) + ' al giorno ' + fmtDT(dataTermine, oraTermine) + '.'
         : isMista
         ? `Del farsi luogo alla vendita dei beni${tipoBene==='immobile'?' immobili':' mobili'} di pertinenza della procedura in epigrafe, con modalit\u00e0 di vendita \u201cSINCRONA MISTA\u201d, come meglio oltre descritti, nei lotti e con i prezzi base di seguito indicati, nonch\u00e9 con le seguenti modalit\u00e0 e condizioni, per il giorno ` + fmtDT(dataAsta, oraAsta) + ` presso la sala d\u2019aste del Soggetto Specializzato alla Vendita \u201cPro.Ges.S. S.r.l.\u201d - Via Giuseppe Parini n.ro 29 - Lecco (Lc).`
-        : 'Del farsi luogo alla vendita dei beni di pertinenza della procedura in epigrafe, con modalit\u00e0 di vendita \u201cSINCRONA TELEMATICA\u201d, per il giorno ' + fmtDT(dataAsta, oraAsta) + ' tramite la piattaforma di gara \u201cProgess Italia\u201d autorizzata dal Ministero della Giustizia PGT n. 51 del 15/05/2019 \u2013 www.progess-italia.it.')
+        : 'Del farsi luogo alla vendita dei beni di pertinenza della procedura in epigrafe, con modalit\u00e0 di vendita \u201cSINCRONA TELEMATICA\u201d, per il giorno ' + fmtDT(dataAsta, oraAsta) + ' tramite la piattaforma di gara \u201cProgess Italia\u201d autorizzata dal Ministero della Giustizia PDG n. 51 del 15/05/2019 \u2013 www.progess-italia.it.')
     ])
   }
 
@@ -326,7 +327,7 @@ async function genAvviso(proc, lotti, opts, logoB64) {
       P([B('IBAN:\u00a0 ' + IBAN_CAU)]),
       P([B('Causale: \u201c'), T(causale('cau')), B('\u201d')]),
       BR(),
-      P([T('La presentazione delle offerte e l\u2019accredito della relativa cauzione dovranno pervenire entro il giorno '), B(fmtD(dataTermine)), T(' alle ore '), B(oraTermine||'12:00'), T('.')]),
+      P([T('La presentazione delle offerte e l\u2019accredito della relativa cauzione dovranno pervenire entro il giorno '), B(fmtD(isAsin ? dataTermine : (termineOfferte||dataAsta))), T(' alle ore '), B(oraTermine||'12:00'), T('.')]),
     ]
   } else if (isMista) {
     sezioneOfferte = [
@@ -359,7 +360,7 @@ async function genAvviso(proc, lotti, opts, logoB64) {
       PSC([B('SVOLGIMENTO DELLA PROCEDURA COMPETITIVA')]),
       P([T('La procedura si svolger\u00e0 con modalit\u00e0 SINCRONA MISTA. Il giorno '), B(fmtDT(dataAsta, oraAsta)), T(' si proceder\u00e0 all\u2019apertura delle buste presso la sala d\u2019aste di Pro.Ges.S. S.r.l. \u2013 Via Giuseppe Parini n. 29 \u2013 Lecco (Lc), alla presenza '+g.delDella+' '+ruolo+'.')]),
       P(T('Almeno 30 minuti prima dell\u2019inizio, gli offerenti telematici riceveranno dal Gestore le credenziali per accedere all\u2019area riservata dell\u2019asta. Le offerte cartacee saranno inserite manualmente nel portale www.progess-italia.it.')),
-      P(T('In caso di unica offerta efficace si procede all\u2019aggiudicazione anche in assenza dell\u2019offerente. In caso di pi\u00f9 offerte valide si d\u00e0 corso alla gara partendo dall\u2019offerta pi\u00f9 alta, con i rilanci minimi fissati. Trascorso 1 (uno) minuto dall\u2019ultimo rilancio, il Lotto \u00e8 aggiudicato al miglior offerente.')),
+      P(T('In caso di unica offerta efficace si procede all\u2019aggiudicazione anche in assenza dell\u2019offerente. In caso di pi\u00f9 offerte valide si d\u00e0 corso alla gara partendo dall\u2019offerta pi\u00f9 alta, con i rilanci minimi fissati. Trascorso il termine di '+minRil+' dall\u2019ultimo rilancio, il Lotto \u00e8 aggiudicato al miglior offerente.')),
       P(T('La cauzione dell\u2019aggiudicatario \u00e8 imputata in acconto sul prezzo. La cauzione dei non aggiudicatari \u00e8 restituita entro 7 giorni lavorativi, dedotte commissioni bancarie pari a \u20ac 5,00.')),
     ]
   } else {
@@ -367,7 +368,7 @@ async function genAvviso(proc, lotti, opts, logoB64) {
       BR(),
       PSC([B('CONDIZIONI DELLA VENDITA')]),
       P(T('La vendita avr\u00e0 luogo avvalendosi del Gestore della Vendita Telematica \u2013 Pro.Ges.S. S.r.l. \u2013 Procedure Gestite e Servizi, con sede in Lecco (Lc) Via Giuseppe Parini, 29, sulla piattaforma di gara www.progess-italia.it.')),
-      P(T('La vendita avverr\u00e0 nello stato di fatto e di diritto in cui i beni si trovano, con tutte le eventuali pertinenze, accessioni, ragioni ed azioni, servit\u00f9 attive e passive; la vendita avverr\u00e0 a corpo e non a misura. Ai sensi dell\u2019art. 2922 c.c., la vendita forzata non \u00e8 soggetta alle norme concernenti la garanzia per vizi o per mancanza di qualit\u00e0. L\u2019esistenza di eventuali vizi o difformit\u00e0, anche se occulti, non potranno dare luogo ad alcun risarcimento, indennit\u00e0 o riduzione di prezzo.')),
+      P(T('La vendita avverr\u00e0 nello stato di fatto e di diritto in cui i beni si trovano, con tutte le eventuali pertinenze, accessioni, ragioni ed azioni, servit\u00f9 attive e passive; la vendita avverr\u00e0 a corpo e non a misura. Ai sensi dell\u2019art. 2922 c.c., la vendita forzata non \u00e8 soggetta alle norme concernenti la garanzia per vizi o per mancanza di qualit\u00e0. L\u2019esistenza di eventuali vizi o difformit\u00e0, anche se occulti, non potr\u00e0 dare luogo ad alcun risarcimento, indennit\u00e0 o riduzione di prezzo.')),
       P(T('Si precisa che, ai sensi dell\u2019art. 217, comma 1, CCII, il Giudice Delegato potr\u00e0 in ogni momento sospendere le operazioni di vendita qualora ricorrano gravi e giustificati motivi, ovvero qualora il prezzo risulti notevolmente inferiore a quello ritenuto congruo.')),
       BR(),
       PSC([B('MODALIT\u00c0 DI PRESENTAZIONE DELLE OFFERTE E VERSAMENTO DELLA CAUZIONE')]),
@@ -393,7 +394,7 @@ async function genAvviso(proc, lotti, opts, logoB64) {
       ] : [
         P([T('Il giorno della gara, almeno 30 minuti prima dell\u2019asta fissata per il '), B(fmtDT(dataAsta, oraAsta)), T(', il presentatore ricever\u00e0 all\u2019indirizzo PEC indicato nell\u2019offerta le credenziali di accesso alla piattaforma.')]),
       ]),
-      P(T('Nel caso di unica offerta valida, il Lotto verr\u00e0 aggiudicato all\u2019unico migliore offerente, anche se non collegato telematicamente. Nel caso di pluralit\u00e0 di offerte valide, il Curatore indirà la gara tra gli offerenti, partendo dall\u2019offerta valida pi\u00f9 alta pervenuta, con i rilanci minimi fissati per il Lotto. Trascorso 1 (uno) minuto dall\u2019ultima offerta senza rilanci, il Lotto sar\u00e0 aggiudicato al miglior offerente.')),
+      P(T('Nel caso di unica offerta valida, il Lotto verr\u00e0 aggiudicato all\u2019unico migliore offerente, anche se non collegato telematicamente. Nel caso di pluralit\u00e0 di offerte valide, il Curatore indirà la gara tra gli offerenti, partendo dall\u2019offerta valida pi\u00f9 alta pervenuta, con i rilanci minimi fissati per il Lotto. Trascorso il termine di '+minRil+' dall\u2019ultima offerta senza rilanci, il Lotto sar\u00e0 aggiudicato al miglior offerente.')),
       P(T("L'aggiudicazione \u00e8 definitiva e non verranno prese in considerazione offerte successive, anche in aumento. La cauzione dell\u2019aggiudicatario \u00e8 imputata in acconto sul prezzo. La cauzione dei non aggiudicatari sar\u00e0 restituita entro 7 giorni lavorativi.")),
     ]
   }
@@ -436,7 +437,7 @@ async function genAvviso(proc, lotti, opts, logoB64) {
     P([T('Entro il termine di '), B(saldo + ' giorni'), T(' dalla data di aggiudicazione, oppure nel minor termine contenuto nell\u2019offerta irrevocabile (termine migliorativo), l\u2019aggiudicatario dovr\u00e0 provvedere al versamento integrale del saldo prezzo dovuto (oltre oneri di Legge ove dovuti), dedotta la cauzione gi\u00e0 versata, a mezzo bonifico bancario sul c/c '), B(saldoGestoreCommiss ? 'del Commissionario:' : 'intestato a:')]),
     BR(),
     P([B('Beneficiario: '), T(saldoGestoreCommiss ? (proc.commissionario || 'Commissionario').toUpperCase() : (intestazioneProcedura || proc.nome || '').toUpperCase())]),
-    P([B('Banca: '), T(saldoGestoreCommiss ? (bancaCommissionario || '______________________________') : '')]),
+    P([B('Banca: '), T(saldoGestoreCommiss ? (bancaCommissionario || '______________________________') : ((proc.conti_cc||[]).find(c => c.iban === ibanProcedura)?.banca || '______________________________'))]),
     P([B('IBAN: '), T(saldoGestoreCommiss ? (ibanCommissionario || '______________________________') : (ibanProcedura || '______________________________'))]),
     P([B('Causale: \u201c'), T(causale('saldo')), B('\u201d')]),
     BR(),
@@ -459,7 +460,7 @@ async function genAvviso(proc, lotti, opts, logoB64) {
     BLT(T('I beni sono posti in vendita nella consistenza indicata nella perizia redatta dallo stimatore e pubblicata sui siti www.progess-italia.it e www.astemagazine.com.')),
     BLT(T('La vendita \u00e8 a corpo e non a misura; eventuali differenze di misura non potranno dar luogo ad alcun risarcimento, indennit\u00e0 o riduzione del prezzo.')),
     BLT(T('La vendita non \u00e8 soggetta alle norme concernenti la garanzia per vizi o mancanza di qualit\u00e0 ai sensi dell\u2019art. 2922 c.c.')),
-    BLT(T("L'esistenza di eventuali vizi, mancanza di qualit\u00e0 o difformit\u00e0, oneri urbanistici, ecologici e ambientali, anche se occulti o non evidenziati nelle relazioni peritali, non potranno dar luogo ad alcuna indennit\u00e0, risarcimento o riduzione del prezzo; i relativi oneri saranno a carico dell'aggiudicatario.")),
+    BLT(T("L'esistenza di eventuali vizi, mancanza di qualit\u00e0 o difformit\u00e0, oneri urbanistici, ecologici e ambientali, anche se occulti o non evidenziati nelle relazioni peritali, non potr\u00e0 dar luogo ad alcuna indennit\u00e0, risarcimento o riduzione del prezzo; i relativi oneri saranno a carico dell'aggiudicatario.")),
     BLT(T('La presentazione dell\u2019offerta equivale ad espressa dichiarazione di conoscenza ed accettazione integrale delle condizioni di vendita previste dal programma di liquidazione e riassunte nel presente avviso.')),
     BLT(T('I beni potranno essere visionati, previa richiesta da inoltrare direttamente al Curatore o al Commissionario.')),
   ] : []
@@ -469,11 +470,11 @@ async function genAvviso(proc, lotti, opts, logoB64) {
     BR(),
     PSC([B('PUBBLICIT\u00c0')]),
     ...(isAMag ? [
-      BLT(T('Copia del presente avviso sar\u00e0 pubblicato all\u2019interno del Portale delle Vendite Pubbliche a norma dell\u2019art. 490 I comma c.p.c.')),
+      BLT(T('Copia del presente avviso sar\u00e0 pubblicata all\u2019interno del Portale delle Vendite Pubbliche a norma dell\u2019art. 490 I comma c.p.c.')),
       BLT([T('Copia del presente avviso sar\u00e0 pubblicata e visionabile sui siti autorizzati dal D.M. 31/10/2006: '), B('www.progess-italia.it'), T(', oltre che sul sito '), B('www.astemagazine.com'), T('.')]),
-      BLT(T('Apposite campagne pubblicitarie saranno eseguite attraverso canali commerciali individuate dal soggetto specializzato alla vendita concordate con gli organi della procedura.')),
+      BLT(T('Apposite campagne pubblicitarie saranno eseguite attraverso canali commerciali individuati dal soggetto specializzato alla vendita e concordati con gli organi della procedura.')),
     ] : [
-      P(T('Il presente Regolamento sar\u00e0 pubblicato sul Portale delle Vendite Pubbliche a norma del D.L. n. 853/2015 convertito dalla Legge n. 132/2015, nonch\u00e9 sui seguenti portali:')),
+      P(T('Il presente Regolamento sar\u00e0 pubblicato sul Portale delle Vendite Pubbliche a norma del D.L. n. 83/2015 convertito dalla Legge n. 132/2015, nonch\u00e9 sui seguenti portali:')),
       BLT(B('www.progess-italia.it')),
       BLT(B('www.progess-immobili.it')),
       BLT(B('www.immobiliare.it')),
@@ -528,8 +529,8 @@ async function genAvviso(proc, lotti, opts, logoB64) {
            ',')]),
       BR(),
       // Visti — presenti nei modelli ufficiali CCII
-      P([T('- Visto il Programma di Liquidazione dell\u2019attivo della procedura gi\u00e0 predisposto ed approvato a norma degli artt. '+(proc.tipo === 'liquidazione_giudiziale' ? '213 CCII' : '272 e 213 C.C.I.I.')+';')]),
-      P([T('- Vista l\u2019autorizzazione emessa dall\u2019Ill.mo Sig. Giudice Delegato '+(proc.giudice ? 'Dott. '+(proc.giudice||'') : '________________')+' a norma dell\u2019articolo '+(proc.tipo === 'liquidazione_giudiziale' ? '216 CCII' : '272 e 275 CCII')+' e recante l\u2019autorizzazione alla vendita di cui al presente Avviso di Vendita;')]),
+      P([T('- Visto il Programma di Liquidazione dell\u2019attivo della procedura gi\u00e0 predisposto ed approvato a norma degli artt. '+(/giudiziale/i.test(proc.tipo||'') ? '213 CCII' : '272 e 213 C.C.I.I.')+';')]),
+      P([T('- Vista l\u2019autorizzazione emessa dall\u2019Ill.mo Sig. Giudice Delegato '+(proc.giudice ? (/^(dott|avv|prof)/i.test(proc.giudice.trim()) ? '' : 'Dott. ')+proc.giudice : '________________')+' a norma dell\u2019articolo '+(/giudiziale/i.test(proc.tipo||'') ? '216 CCII' : '272 e 275 CCII')+' e recante l\u2019autorizzazione alla vendita di cui al presente Avviso di Vendita;')]),
       BR(),
       PCA([B('AVVISA')]),
       ...(Array.isArray(pAvvisa) ? pAvvisa : [pAvvisa]),
@@ -571,10 +572,10 @@ function LottoRow({ lotto, idx, total, onChange, onRemove }) {
           <label className="form-label">Descrizione lotto</label>
           <input className="form-input" value={lotto.desc}
             onChange={e => onChange(idx,'desc',e.target.value)}
-            placeholder="Es: Lotto 1 \u2014 macchinari officina" />
+            placeholder="Es: Lotto 1 — macchinari officina" />
         </div>
         <div className="form-group">
-          <label className="form-label">Q.t\u00e0</label>
+          <label className="form-label">Q.tà</label>
           <input className="form-input" type="number" min="1" value={lotto.qta}
             onChange={e => onChange(idx,'qta',e.target.value)} />
         </div>
@@ -689,6 +690,8 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
   const [bancaCauzione, setBancaCauzione]     = useState('')
   const [ibanDiritti, setIbanDiritti]         = useState('')
   const [bancaDiritti, setBancaDiritti]       = useState('')
+  const [manProc, setManProc]                 = useState(false)
+  const [manComm, setManComm]                 = useState(false)
   const [referente, setReferente]             = useState('Pro.Ges.S. Srl \u2014 procedure@progess-italia.it')
   const [noteFinali, setNoteFinali_]          = useState(savedState.noteFinali || '')
   const setNoteFinali = (v) => { setNoteFinali_(v); save('noteFinali', v) }
@@ -772,6 +775,7 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
         if (av.data_asta)             setDataAsta(av.data_asta)
         if (av.ora_asta)              setOraAsta(av.ora_asta)
         if (av.data_avviso)           setDataTermine(av.data_avviso)
+        setTermineOfferte('')   // non salvato in bozza: va reinserito
         if (av.durata_rilancio)       setDurataRilancio(av.durata_rilancio)
         if (av.prezzo_base)           setPrezzoBase_(av.prezzo_base)
         if (av.offerta_minima)        setOffertaMinima_(av.offerta_minima)
@@ -786,7 +790,7 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
         if (av.iban_commiss)          setIbanCommissionario(av.iban_commiss)
         if (av.banca_commiss)         setBancaCommissionario(av.banca_commiss)
         if (av.intest_commiss)        setIntestCommissionario(av.intest_commiss)
-        if (av.referente)             setReferente_(av.referente)
+        if (av.referente)             setReferente(av.referente)
         if (av.note_finali)           setNoteFinali_(av.note_finali)
         if (av.offerta_irrev != null) setOffertaIrrevocabile(av.offerta_irrev)
         if (av.offerta_irrev_data) {
@@ -944,8 +948,10 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
       const logo = localStorage.getItem('ip_logo') || null
       const blob = await genAvviso(proc, lottiEffettivi, {
         tipoAsta, tipoBene, nEsperimento, dataAsta, oraAsta, dataTermine, oraTermine,
+        durataRilancio, termineOfferte,
         prezzoBase, offertaMinima, rilancioMin, cauzione, dirittiAsta,
         termSaldo, ibanProcedura, intestazioneProcedura,
+        saldoGestoreCommiss, ibanCommissionario, bancaCommissionario, intestCommissionario,
         ibanCauzione, bancaCauzione, ibanDiritti, bancaDiritti,
         referente, noteFinali,
         offertaIrrevocabile, offertaIrrevData, offertaIrrevImporto, testoOfferta,
@@ -1159,8 +1165,8 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
                 <label className="form-label">IBAN conto procedura (per saldo)</label>
                 {(proc?.conti_cc||[]).length > 0 ? (
                   <>
-                    <select className="form-input" value={ibanProcedura}
-                      onChange={e=>{setIbanProcedura(e.target.value);save('ibanProcedura',e.target.value)}}>
+                    <select className="form-input" value={manProc || (ibanProcedura && !(proc?.conti_cc||[]).some(c=>c.iban===ibanProcedura)) ? '__manual' : ibanProcedura}
+                      onChange={e=>{const v=e.target.value==='__manual'?'':e.target.value;setManProc(e.target.value==='__manual');setIbanProcedura(v);save('ibanProcedura',v)}}>
                       <option value="">— Seleziona IBAN procedura —</option>
                       {(proc?.conti_cc||[]).map((cc,i)=>(
                         <option key={i} value={cc.iban}>
@@ -1169,8 +1175,8 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
                       ))}
                       <option value="__manual">✏️ Inserisci manualmente…</option>
                     </select>
-                    {ibanProcedura === '__manual' && (
-                      <input className="form-input" style={{marginTop:6,fontFamily:'monospace'}}
+                    {(manProc || (ibanProcedura && !(proc?.conti_cc||[]).some(c=>c.iban===ibanProcedura))) && (
+                      <input className="form-input" value={ibanProcedura} style={{marginTop:6,fontFamily:'monospace'}}
                         placeholder="IT00 X000 0000 0000 0000 0000 000"
                         onChange={e=>{setIbanProcedura(e.target.value);save('ibanProcedura',e.target.value)}} />
                     )}
@@ -1195,9 +1201,10 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
                 <label className="form-label">IBAN conto Commissionario (per saldo)</label>
                 {contiCommiss.length > 0 ? (
                   <>
-                    <select className="form-input" value={ibanCommissionario}
+                    <select className="form-input" value={manComm || (ibanCommissionario && !contiCommiss.some(c=>c.iban===ibanCommissionario)) ? '__manual' : ibanCommissionario}
                       onChange={e=>{
-                        const val = e.target.value
+                        setManComm(e.target.value === '__manual')
+                        const val = e.target.value === '__manual' ? '' : e.target.value
                         const cc = contiCommiss.find(x=>x.iban===val)
                         setIbanCommissionario(val); save('ibanCommissionario', val)
                         setBancaCommissionario(cc?.banca||''); save('bancaCommissionario', cc?.banca||'')
@@ -1211,8 +1218,8 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
                       ))}
                       <option value="__manual">✏️ Inserisci manualmente…</option>
                     </select>
-                    {ibanCommissionario === '__manual' && (
-                      <input className="form-input" style={{marginTop:6,fontFamily:'monospace'}}
+                    {(manComm || (ibanCommissionario && !contiCommiss.some(c=>c.iban===ibanCommissionario))) && (
+                      <input className="form-input" value={ibanCommissionario} style={{marginTop:6,fontFamily:'monospace'}}
                         placeholder="IT00 X000 0000 0000 0000 0000 000"
                         onChange={e=>{setIbanCommissionario(e.target.value);save('ibanCommissionario',e.target.value)}} />
                     )}
@@ -1357,7 +1364,7 @@ export default function Aste() {
     <>
       <Topbar title="Aste e Vendite" subtitle="Seleziona una procedura" />
       <div style={{flex:1,overflowY:'auto',padding:24}}>
-        <Empty icon="\u2696\ufe0f" title="Nessuna procedura selezionata"
+        <Empty icon="⚖️" title="Nessuna procedura selezionata"
           sub="Seleziona una procedura dalla sezione Procedure per generare gli avvisi di vendita" />
       </div>
     </>

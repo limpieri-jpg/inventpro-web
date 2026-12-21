@@ -5,10 +5,10 @@ import { Topbar } from '../components/layout'
 import { Download, Upload, Database } from 'lucide-react'
 
 const TIPO_MAP = {
-  'Liquidazione giudiziale':       'liquidazione_giudiziale',
-  'Liquidazione controllata':      'liquidazione_controllata',
-  'Concordato preventivo':         'concordato_preventivo',
-  'Amministrazione straordinaria': 'amministrazione_straordinaria',
+  'Liquidazione giudiziale':       'Liquidazione Giudiziale',
+  'Liquidazione controllata':      'Liquidazione Controllata',
+  'Concordato preventivo':         'Concordato Preventivo',
+  'Amministrazione straordinaria': 'Amministrazione Straordinaria',
 }
 
 // ─── Tab Backup totale ─────────────────────────────────────────────────────────
@@ -254,7 +254,7 @@ function TabRipristino() {
     for (const p of (backup.procedure || [])) {
       try {
         const payload = {
-          nome: p.nome||'', tipo: TIPO_MAP[p.tipo]||'liquidazione_giudiziale',
+          nome: p.nome||'', tipo: TIPO_MAP[p.tipo]||'Liquidazione Giudiziale',
           num: p.num||'', tribunale: p.tribunale||'', giudice: p.giudice||'',
           curatore: p.curatore||'', commissionario: p.commissionario||'',
           data_apertura: p.data||null, status: p.status==='attiva'?'attiva':'archiviata',

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
+import { useBozze } from './useBozze'
 
 export const useStore = create((set, get) => ({
   // Auth
@@ -38,6 +39,7 @@ export const useStore = create((set, get) => ({
 
   signOut: async () => {
     await supabase.auth.signOut()
+    useBozze.getState().svuota()
     set({ user: null, profile: null, currentProc: null })
   },
 

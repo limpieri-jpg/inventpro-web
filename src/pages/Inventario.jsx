@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore'
+import { useBozze, chiaveBozza } from '../store/useBozze'
 import { Topbar, Spinner, Modal, Empty } from '../components/layout'
 import { supabase } from '../lib/supabase'
 import { callAI } from '../lib/ai'
@@ -26,22 +27,34 @@ const SOTTOCATEGORIE = {
 }
 const UM_LIST = ['UN','KG','MT','MQ','LT','SET','LOTTO']
 
-function ArticoloForm({ articolo, procId, onSave, onClose }) {
+function ArticoloForm({ articolo, procId, onSave, onAnnulla }) {
   const { notify } = useStore()
   const [tab, setTab] = useState('dati')
-  const [form, setForm] = useState({
+  const formIniziale = {
     desc_breve:'', desc_estesa:'', marca:'', modello:'', anno_prod:'', matricola:'',
     tipologia_siecic:'BENE MOBILE', sottocategoria:'Macchinari industriali', codice_siecic:'',
     unita_misura:'UN', qta:1, stato:'Buono', titolo_possesso:'piena_proprieta',
     val_mercato:0, val_giud:0, danni:'', note:'',
     ...articolo
+  }
+  // Dati, foto e ID temporaneo stanno nella bozza: sopravvivono al cambio pagina
+  const [{ key, token, ripristinata }] = useState(() => {
+    const k = chiaveBozza(procId, articolo?.id)
+    const giaPresente = !!useBozze.getState().bozze[k]?.modificata
+    useBozze.getState().apri(k, {
+      form: formIniziale, photos: [], articolo: articolo || null,
+      artId: articolo?.id || ('tmp-' + Date.now()), uploading: false, analyzing: false,
+    })
+    return { key: k, token: useBozze.getState().bozze[k].token, ripristinata: giaPresente }
   })
-  const [photos, setPhotos]       = useState([])
-  const [uploading, setUploading] = useState(false)
-  const [saving, setSaving]       = useState(false)
-  const [analyzing, setAnalyzing] = useState(false)
-  // ID temporaneo per caricare foto prima del salvataggio
-  const [artId] = useState(() => articolo?.id || ('tmp-' + Date.now()))
+  const bozza = useBozze(s => s.bozze[key])
+  const { form, photos, artId, uploading, analyzing } = bozza || { form: formIniziale, photos: [], artId: '' }
+  const agg = (fn) => useBozze.getState().aggiorna(key, token, fn)
+  const setForm      = (fn) => agg(b => ({ form: fn(b.form), modificata: true }))
+  const setPhotos    = (fn) => agg(b => ({ photos: fn(b.photos), modificata: true }))
+  const setUploading = (v)  => agg(() => ({ uploading: v }))
+  const setAnalyzing = (v)  => agg(() => ({ analyzing: v }))
+  const [saving, setSaving] = useState(false)
 
   const set = (k,v) => setForm(f => ({...f,[k]:v}))
 
@@ -50,7 +63,7 @@ function ArticoloForm({ articolo, procId, onSave, onClose }) {
     const id = articolo?.id
     if (!id) return
     supabase.from('foto').select('*').eq('articolo_id', id).order('created_at', { ascending: true })
-      .then(({data}) => { if (data) setPhotos(data) })
+      .then(({data}) => { if (data) agg(() => ({ photos: data })) })
   }, [articolo?.id])
 
   // Upload foto — funziona anche prima del salvataggio (usa artId temporaneo)
@@ -206,6 +219,7 @@ Rispondi SOLO con JSON valido (no markdown, no commenti):
         }
       }
       notify('Articolo salvato', 'ok')
+      useBozze.getState().elimina(key)
       onSave(saved)
     } catch (e) { notify('Errore: ' + e.message, 'err') }
     finally { setSaving(false) }
@@ -219,6 +233,11 @@ Rispondi SOLO con JSON valido (no markdown, no commenti):
 
   return (
     <div>
+      {ripristinata && (
+        <div className="alert alert-warn" style={{marginBottom:16}}>
+          Bozza ripristinata: i dati non erano ancora stati salvati. Premi "Annulla" per scartarla.
+        </div>
+      )}
       {/* Tab bar */}
       <div className="tabs" style={{marginBottom:20}}>
         {TABS.map(t => (
@@ -500,8 +519,8 @@ Rispondi SOLO con JSON valido (no markdown, no commenti):
 
       {/* Azioni */}
       <div style={{display:'flex',justifyContent:'flex-end',gap:10,marginTop:20}}>
-        <button className="btn btn-ghost" onClick={onClose}>Annulla</button>
-        <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
+        <button className="btn btn-ghost" onClick={() => { useBozze.getState().elimina(key); onAnnulla() }}>Annulla</button>
+        <button className="btn btn-primary" onClick={handleSave} disabled={saving || uploading}>
           {saving ? 'Salvataggio…' : articolo?.id ? 'Aggiorna articolo' : 'Crea articolo'}
         </button>
       </div>
@@ -607,6 +626,18 @@ export default function Inventario() {
     if (!currentProc) { navigate('/procedure'); return }
     loadArticoli()
   }, [currentProc, search, catFilter])
+
+  // Rientrando nell'inventario riapre l'articolo che si stava compilando
+  useEffect(() => {
+    if (!currentProc) return
+    const b = useBozze.getState().daRiaprire(currentProc.id)
+    if (b) { setEditArticolo(b.articolo); setShowForm(true) }
+  }, [currentProc?.id])
+
+  const chiudiForm = () => {
+    useBozze.getState().chiudi(chiaveBozza(currentProc.id, editArticolo?.id))
+    setShowForm(false)
+  }
 
   const loadArticoli = useCallback(async () => {
     if (!currentProc) return
@@ -976,8 +1007,8 @@ Rispondi SOLO con il codice, nessun altro testo.`
         </div>
       </Modal>
 
-      <Modal open={showForm} onClose={() => setShowForm(false)} title={editArticolo ? 'Modifica articolo' : 'Nuovo articolo'} wide>
-        <ArticoloForm articolo={editArticolo} procId={currentProc.id} onClose={() => setShowForm(false)} onSave={() => { setShowForm(false); loadArticoli() }} />
+      <Modal open={showForm} onClose={chiudiForm} title={editArticolo ? 'Modifica articolo' : 'Nuovo articolo'} wide>
+        <ArticoloForm articolo={editArticolo} procId={currentProc.id} onAnnulla={() => setShowForm(false)} onSave={() => { setShowForm(false); loadArticoli() }} />
       </Modal>
     </>
   )
