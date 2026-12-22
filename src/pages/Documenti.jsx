@@ -284,7 +284,6 @@ ${sezioni[sez.id] ? 'TESTO GIÀ SCRITTO NELLA SEZIONE (contiene dati reali da us
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20, padding: 14, background: 'rgba(59,111,255,0.06)', borderRadius: 10, border: '1px solid rgba(59,111,255,0.15)' }}>
-        <span style={{ fontSize: 28 }}>{tipo.icon}</span>
         <div>
           <div style={{ fontSize: 14, fontWeight: 600 }}>{tipo.label}</div>
           <div style={{ fontSize: 12, color: 'var(--accent)' }}>{tipo.art}</div>
@@ -423,7 +422,7 @@ export default function Contratti() {
                   return (
                     <tr key={doc.id} onClick={() => openEdit(doc)}>
                       <td style={{ fontWeight: 500 }}>
-                        <span style={{ marginRight: 8 }}>{tipo?.icon}</span>{tipo?.label || doc.tipo}
+                        {tipo?.label || doc.tipo}
                       </td>
                       <td><span className="badge badge-blue">{tipo?.art}</span></td>
                       <td className="muted">{fmtDate(doc.data_doc)}</td>
@@ -460,7 +459,6 @@ export default function Contratti() {
             }}
               onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--accent)'; e.currentTarget.style.background = 'rgba(59,111,255,0.06)' }}
               onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.background = 'var(--bg3)' }}>
-              <span style={{ fontSize: 28, flexShrink: 0 }}>{t.icon}</span>
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 2 }}>{t.label}</div>
                 {t.art && <div style={{ fontSize: 11, color: 'var(--accent)' }}>{t.art}</div>}
