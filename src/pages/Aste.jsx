@@ -135,7 +135,7 @@ function mkFtr() {
 // ─── Generatore avviso ────────────────────────────────────────────────────────
 async function genAvviso(proc, lotti, opts, logoB64) {
   const { tipoAsta, tipoBene, nEsperimento, dataAsta, oraAsta, dataTermine, oraTermine,
-    durataRilancio, termineOfferte,
+    durataRilancio, termineOfferte, oraOfferte,
     prezzoBase, offertaMinima, abbattimento, rilancioMin, cauzione, dirittiAsta,
     termSaldo, ibanProcedura, intestazioneProcedura,
     saldoGestoreCommiss, ibanCommissionario, bancaCommissionario, intestCommissionario,
@@ -158,6 +158,8 @@ async function genAvviso(proc, lotti, opts, logoB64) {
   const minRil   = (!durataRilancio || String(durataRilancio) === '1') ? '1 (uno) minuto' : durataRilancio + ' minuti'
   // Credenziali: solo ai nuovi utenti, 30 minuti prima dell'inizio; chi ha già partecipato usa le proprie
   const CRED     = 'Almeno 30 minuti prima dell\u2019inizio della gara, l\u2019offerente che partecipa per la prima volta sulla piattaforma www.progess-italia.it ricever\u00e0 all\u2019indirizzo PEC indicato nell\u2019offerta le credenziali di accesso; l\u2019offerente gi\u00e0 registrato, per avere partecipato ad altre gare sulla medesima piattaforma, acceder\u00e0 con le credenziali gi\u00e0 in suo possesso.'
+  // Termine offerte: nell'asincrona ha un'ora propria, distinta da inizio e fine gara
+  const oraOff   = (isAsin ? oraOfferte : oraTermine) || '12:00'
   const nEsp     = nEsperimento ? nEsperimento + '\u00b0 ESPERIMENTO DI VENDITA' : ''
 
   // IBAN da settings (fallback ai valori hardcoded)
@@ -320,7 +322,7 @@ async function genAvviso(proc, lotti, opts, logoB64) {
       P([B('IBAN:\u00a0 ' + IBAN_CAU)]),
       P([B('Causale: \u201c'), T(causale('cau')), B('\u201d')]),
       BR(),
-      P([T('La presentazione delle offerte e l\u2019accredito della relativa cauzione dovranno pervenire entro il giorno '), B(fmtD(termineOfferte||(isAsin ? '' : dataAsta))), T(' alle ore '), B(oraTermine||'12:00'), T('.')]),
+      P([T('La presentazione delle offerte e l\u2019accredito della relativa cauzione dovranno pervenire entro il giorno '), B(fmtD(termineOfferte||(isAsin ? '' : dataAsta))), T(' alle ore '), B(oraOff), T('.')]),
     ]
   } else if (isMista) {
     sezioneOfferte = [
@@ -368,7 +370,7 @@ async function genAvviso(proc, lotti, opts, logoB64) {
       P(T('Saranno considerate ammissibili esclusivamente le offerte depositate in modalit\u00e0 telematica e che rispettino i requisiti riportati nel presente avviso di vendita.')),
       BR(),
       PSC([B('OFFERTA TELEMATICA:')]),
-      P([T("L'offerta irrevocabile di acquisto dovr\u00e0 essere formulata entro il giorno "), B(fmtD(termineOfferte||(isAsin ? '' : dataAsta))), T(" esclusivamente tramite il modulo web \u201cOfferta Telematica\u201d fornito dal Ministero della Giustizia, scaricabile dal portale ministeriale http://venditepubbliche.giustizia.it. L\u2019accesso potr\u00e0 avvenire anche attraverso www.progess-italia.it.")]),
+      P([T("L'offerta irrevocabile di acquisto dovr\u00e0 essere formulata entro le ore "), B(oraOff), T(" del giorno "), B(fmtD(termineOfferte||(isAsin ? '' : dataAsta))), T(" esclusivamente tramite il modulo web \u201cOfferta Telematica\u201d fornito dal Ministero della Giustizia, scaricabile dal portale ministeriale http://venditepubbliche.giustizia.it. L\u2019accesso potr\u00e0 avvenire anche attraverso www.progess-italia.it.")]),
       P([T("L'offerta dovr\u00e0 essere inviata con le modalit\u00e0 previste dall'art. 12 del DM 32/2015 e trasmessa all'indirizzo PEC del Ministero della Giustizia "), B('offertapvp.dgsia@giustiziacert.it'), T('. Una volta trasmessa, non sar\u00e0 pi\u00f9 possibile modificare o cancellare l\u2019offerta.')]),
       P([T('La cauzione, nella misura del '), B(cau + '%'), T(" del prezzo offerto, dovr\u00e0 essere versata ai sensi dell'art. 12 DM 32/2015, mediante bonifico bancario, con accredito almeno entro le ore 12:00 del secondo giorno lavorativo antecedente l\u2019esperimento sul seguente conto corrente:")]),
       BR(),
@@ -654,7 +656,8 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
   const [dataTermine, setDataTermine]         = useState(today)
   const [oraTermine, setOraTermine]           = useState(savedState.oraTermine || '12:00')
   const [durataRilancio, setDurataRilancio]   = useState(savedState.durataRilancio || '1')           // minuti
-  const [termineOfferte, setTermineOfferte]   = useState(today)         // sincrona: termine offerte cartacee
+  const [termineOfferte, setTermineOfferte]   = useState(today)
+  const [oraOfferte, setOraOfferte]           = useState('12:00')         // asincrona: ora termine offerte         // sincrona: termine offerte cartacee
   const [prezzoBase, setPrezzoBase_]          = useState(savedState.prezzoBase || '')
   const setPrezzoBase = (v) => { setPrezzoBase_(v); save('prezzoBase', v) }
   const [offertaMinima, setOffertaMinima_]    = useState(savedState.offertaMinima || '')
@@ -795,6 +798,8 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
         let lm = null
         try { lm = JSON.parse(av.lotti_manual || 'null') } catch(e) {}
         setTermineOfferte(lm?.[0]?._termineOfferte || '')
+        setOraOfferte(lm?.[0]?._oraOfferte || '12:00')
+        if (lm?.[0]?._oraTermine) setOraTermine(lm[0]._oraTermine)
         if (lm) setLotti(lm)
         if (av.lotti_ids?.length)     { setLottiDbSel(av.lotti_ids); setLottiMode('db') }
         setAvvisoId(av.id)
@@ -918,7 +923,7 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
         offerta_irrev_data: nn(offertaIrrevData),
         offerta_irrev_importo: nn(offertaIrrevImporto),
         testo_avvisa: nn(testoOfferta),
-        lotti_manual: JSON.stringify(lotti.map((l, i) => i === 0 ? { ...l, _termineOfferte: termineOfferte } : l)), lotti_ids: lottiDbSel,
+        lotti_manual: JSON.stringify(lotti.map((l, i) => i === 0 ? { ...l, _termineOfferte: termineOfferte, _oraOfferte: oraOfferte, _oraTermine: oraTermine } : l)), lotti_ids: lottiDbSel,
         status: 'bozza',
       }
       let res
@@ -944,7 +949,7 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
       const logo = localStorage.getItem('ip_logo') || null
       const blob = await genAvviso(proc, lottiEffettivi, {
         tipoAsta, tipoBene, nEsperimento, dataAsta, oraAsta, dataTermine, oraTermine,
-        durataRilancio, termineOfferte,
+        durataRilancio, termineOfferte, oraOfferte,
         prezzoBase, offertaMinima, abbattimento, rilancioMin, cauzione, dirittiAsta,
         termSaldo, ibanProcedura, intestazioneProcedura,
         saldoGestoreCommiss, ibanCommissionario, bancaCommissionario, intestCommissionario,
@@ -1256,6 +1261,7 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
               <Inp label="Data fine asta" val={dataTermine} set={setDataTermine} type="date" />
               <Inp label="Ora fine asta" val={oraTermine} set={setOraTermine} placeholder="12:00" />
               <Inp label="Termine presentazione offerte" val={termineOfferte} set={setTermineOfferte} type="date" />
+              <Inp label="Ora termine offerte" val={oraOfferte} set={setOraOfferte} placeholder="12:00" />
               <Inp label="Extra time / Durata rilanci (minuti)" val={durataRilancio} set={(v)=>{setDurataRilancio(v);save('durataRilancio',v)}} placeholder="1" />
             </>)}
             {/* SINCRONA TELEMATICA: data/ora inizio + durata rilanci + termine offerte */}
