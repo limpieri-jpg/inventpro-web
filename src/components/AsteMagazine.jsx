@@ -22,7 +22,7 @@ const it = (n) => Number(n).toLocaleString('it-IT', { minimumFractionDigits: 2, 
 const pct = (n) => String(n).replace('.', ',')
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]))
 const locale = (d) => { const p = (x) => String(x).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}` }
-const unisci = (data, ora) => data ? `${String(data).slice(0, 10)}T${(ora || '12:00').slice(0, 5)}` : ''
+export const unisci = (data, ora) => data ? `${String(data).slice(0, 10)}T${(ora || '12:00').slice(0, 5)}` : ''
 const segnalibro = `javascript:(function(){var s=document.createElement('script');s.src='https://limpieri-jpg.github.io/inventpro-web/astemagazine.js?'+Date.now();s.onerror=function(){alert('InventPro non raggiungibile: riprova.')};document.body.appendChild(s)})()`
 
 const codiceProc = (p) => [(fmtTipo(p.tipo).match(/\b[A-Za-z]/g) || ['P']).join('').toUpperCase() + (p.num || ''), (p.anno || '').toString().replace(/[^\d]+/g, '-'), (p.tribunale || '').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase()].filter(Boolean).join('-')
@@ -51,7 +51,9 @@ export function datiGara(av, lotti, articoli) {
     cauzione: String(av.cauz_default || '10'), commissione: String(av.diritti_default || '2'),
   }
   const abb = numIt(av.abbattimento) || 0
-  const scelti = lotti.filter(l => (av.lotti_ids || []).includes(l.id))
+  // Per un esperimento concluso valgono i prezzi fissati con l'esito, non quelli aggiornati per il successivo
+  const fissi = av.pubblicazione?.prezzi || {}
+  const scelti = lotti.filter(l => (av.lotti_ids || []).includes(l.id)).map(l => fissi[l.id] ? { ...l, prezzo_base: fissi[l.id].base, offerta_minima: fissi[l.id].minima, rilancio_min: fissi[l.id].rilancio } : l)
   const righe = scelti.map(l => {
     const arts = articoli.filter(a => l.articolo_ids.includes(a.id)), base = numIt(l.prezzo_base || av.prezzo_base)
     const minima = numIt(l.offerta_minima || ((scelti.length === 1 || !l.prezzo_base) && av.offerta_minima) || '')

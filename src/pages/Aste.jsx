@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { terminiProc } from '../lib/genere'
 import { supabase } from '../lib/supabase'
 import AsteMagazine from '../components/AsteMagazine'
+import EsitoAsta, { fineGara, riepilogoEsito } from '../components/EsitoAsta'
 import { useStore } from '../store/useStore'
 import { Topbar, Modal, Empty } from '../components/layout'
 import { useStore as useStoreHook } from '../store/useStore'
@@ -739,6 +740,7 @@ function WizardAvviso({ proc, onClose, onGenerato, notify, initialAvvisoId = nul
   const [lottiDb, setLottiDb]                 = useState([])
   const [lottiDbSel, setLottiDbSel]           = useState(savedState.lottiDbSel || [])
   const [loadingLotti, setLoadingLotti]       = useState(false)
+  const prezziFissi = useRef({})      // prezzi di un esperimento già concluso
   const [lotti, setLotti]                     = useState([{ desc:'Lotto unico \u2014 tutti i beni inventariati', qta:1, base:'', offertaMinima:'', rilancio:'' }])
   // Offerta irrevocabile
   const [offertaIrrevocabile, setOffertaIrrevocabile] = useState(false)
@@ -825,6 +827,7 @@ function WizardAvviso({ proc, onClose, onGenerato, notify, initialAvvisoId = nul
         notify('Condizioni riprese dall\'ultimo avviso: controlla esperimento, date, lotti e prezzi', 'warn')
       }
       if (av) {
+        prezziFissi.current = copia ? {} : av.pubblicazione?.prezzi || {}
         if (av.modalita)              setTipoAsta(av.modalita)
         if (av.tipo_bene)             setTipoBene(av.tipo_bene)
         if (av.n_esperimento)         setNEsperimento(av.n_esperimento)
@@ -889,7 +892,8 @@ function WizardAvviso({ proc, onClose, onGenerato, notify, initialAvvisoId = nul
         .order('numero')
       if (!lottiRaw) { setLoadingLotti(false); return }
       // Per ogni lotto carica i dati degli articoli
-      const lottiConArticoli = await Promise.all(lottiRaw.map(async (l) => {
+      const lottiConArticoli = await Promise.all(lottiRaw.map(async (l0) => {
+        const f = prezziFissi.current[l0.id], l = f ? { ...l0, prezzo_base: f.base, offerta_minima: f.minima, rilancio_min: f.rilancio } : l0
         const ids = (l.lotti_articoli || []).map(la => la.articolo_id)
         if (ids.length === 0) return { ...l, articoli: [] }
         const { data: arts } = await supabase
@@ -1404,6 +1408,7 @@ export default function Aste() {
   const { currentProc, notify, resetWizardAste, profile } = useStore()
   const isAdmin = !!profile?.is_admin
   const [pubblicaId, setPubblicaId]   = useState(null)
+  const [esito, setEsito]             = useState(null)   // { id, passo }
   const [showWizard, setShowWizard]   = useState(false)
   const [avvisi, setAvvisi]           = useState([])
   const [loadingAv, setLoadingAv]     = useState(false)
@@ -1413,14 +1418,14 @@ export default function Aste() {
   const loadAvvisi = async () => {
     if (!currentProc) return
     setLoadingAv(true)
-    const { data, error } = await supabase.from('avvisi').select('id,modalita,tipo_bene,n_esperimento,data_asta,prezzo_base,status,lotti_ids,pubblicazione,created_at,updated_at')
+    const { data, error } = await supabase.from('avvisi').select('id,modalita,tipo_bene,n_esperimento,data_asta,prezzo_base,status,lotti_ids,pubblicazione,ora_asta,data_avviso,lotti_manual,created_at,updated_at')
       .eq('proc_id', currentProc.id).order('updated_at', { ascending: false })
     if (error) notify('Avvisi non caricati: ' + error.message, 'err')
     setAvvisi(data || [])
     setLoadingAv(false)
   }
 
-  useEffect(() => { loadAvvisi(); setShowWizard(false); setSessione(0); setPubblicaId(null) }, [currentProc?.id])
+  useEffect(() => { loadAvvisi(); setShowWizard(false); setSessione(0); setPubblicaId(null); setEsito(null) }, [currentProc?.id])
 
   const apriNuovo = () => {
     resetWizardAste()
@@ -1527,15 +1532,22 @@ export default function Aste() {
                             color: av.status==='pubblicato' ? 'var(--accent-g)' : '#f5a623'}}>
                             {av.status||'bozza'}
                           </span>
-                          {isAdmin && ['asincrona_amag','sincrona_amag'].includes(av.modalita) && (() => {
+                          {riepilogoEsito(av) && <div style={{fontSize:12,marginTop:4,fontWeight:600}}>{riepilogoEsito(av).testo}</div>}
+                          {isAdmin && ['asincrona_amag','sincrona_amag'].includes(av.modalita) && !riepilogoEsito(av) && (() => {
                             const tot = (av.lotti_ids || []).length, n = (av.lotti_ids || []).filter(i => av.pubblicazione?.caricati?.[i]).length
                             return <div style={{fontSize:12,marginTop:4,color: n && n === tot ? 'var(--accent-g)' : 'var(--text2)'}}>{n ? `AsteMagazine: ${n} di ${tot} ${tot === 1 ? 'lotto' : 'lotti'}` : 'AsteMagazine: da pubblicare'}</div>
                           })()}
                         </td>
                         <td style={{padding:'10px 16px'}}>
                           <div style={{display:'flex',gap:6,justifyContent:'flex-end',flexWrap:'wrap'}}>
-                            {isAdmin && ['asincrona_amag','sincrona_amag'].includes(av.modalita) && (
+                            {isAdmin && ['asincrona_amag','sincrona_amag'].includes(av.modalita) && !riepilogoEsito(av) && (
                               <button className="btn btn-primary btn-sm" onClick={()=>setPubblicaId(av.id)}>Pubblica su AsteMagazine</button>
+                            )}
+                            {riepilogoEsito(av)?.deserti > 0 && (
+                              <button className="btn btn-primary btn-sm" onClick={()=>setEsito({ id: av.id, passo: 'nuovo' })}>Nuovo esperimento</button>
+                            )}
+                            {fineGara(av) && new Date(fineGara(av)) <= new Date() && (
+                              <button className="btn btn-ghost btn-sm" onClick={()=>setEsito({ id: av.id, passo: 'esito' })}>{riepilogoEsito(av) ? 'Modifica esito' : 'Inserisci esito'}</button>
                             )}
                             <button className="btn btn-ghost btn-sm" onClick={()=>apriModifica(av)}
                               title="Modifica e genera">✏️ Modifica</button>
@@ -1577,6 +1589,8 @@ export default function Aste() {
           </div>
         </div>
       </div>
+      {esito && <EsitoAsta key={esito.id + esito.passo} avvisoId={esito.id} passo={esito.passo} proc={currentProc} onClose={()=>{ setEsito(null); loadAvvisi() }}
+        onCreato={(id)=>{ setEsito(null); loadAvvisi(); apriModifica({ id }) }} />}
       {isAdmin && pubblicaId && <AsteMagazine key={pubblicaId} avvisoId={pubblicaId} proc={currentProc} onClose={()=>{ setPubblicaId(null); loadAvvisi() }}
         onAggiornato={()=>{ setSessione(0); setEditAvvisoId(null) }}
         onModifica={()=>{ const id = pubblicaId; setPubblicaId(null); apriModifica({ id }) }} />}
