@@ -156,6 +156,8 @@ async function genAvviso(proc, lotti, opts, logoB64) {
   const dir      = dirittiAsta || '2'
   const saldo    = termSaldo || '120'
   const minRil   = (!durataRilancio || String(durataRilancio) === '1') ? '1 (uno) minuto' : durataRilancio + ' minuti'
+  // Credenziali: solo ai nuovi utenti, 30 minuti prima dell'inizio; chi ha già partecipato usa le proprie
+  const CRED     = 'Almeno 30 minuti prima dell\u2019inizio della gara, l\u2019offerente che partecipa per la prima volta sulla piattaforma www.progess-italia.it ricever\u00e0 all\u2019indirizzo PEC indicato nell\u2019offerta le credenziali di accesso; l\u2019offerente gi\u00e0 registrato, per avere partecipato ad altre gare sulla medesima piattaforma, acceder\u00e0 con le credenziali gi\u00e0 in suo possesso.'
   const nEsp     = nEsperimento ? nEsperimento + '\u00b0 ESPERIMENTO DI VENDITA' : ''
 
   // IBAN da settings (fallback ai valori hardcoded)
@@ -318,7 +320,7 @@ async function genAvviso(proc, lotti, opts, logoB64) {
       P([B('IBAN:\u00a0 ' + IBAN_CAU)]),
       P([B('Causale: \u201c'), T(causale('cau')), B('\u201d')]),
       BR(),
-      P([T('La presentazione delle offerte e l\u2019accredito della relativa cauzione dovranno pervenire entro il giorno '), B(fmtD(isAsin ? dataTermine : (termineOfferte||dataAsta))), T(' alle ore '), B(oraTermine||'12:00'), T('.')]),
+      P([T('La presentazione delle offerte e l\u2019accredito della relativa cauzione dovranno pervenire entro il giorno '), B(fmtD(termineOfferte||(isAsin ? '' : dataAsta))), T(' alle ore '), B(oraTermine||'12:00'), T('.')]),
     ]
   } else if (isMista) {
     sezioneOfferte = [
@@ -350,7 +352,7 @@ async function genAvviso(proc, lotti, opts, logoB64) {
       BR(),
       PSC([B('SVOLGIMENTO DELLA PROCEDURA COMPETITIVA')]),
       P([T('La procedura si svolger\u00e0 con modalit\u00e0 SINCRONA MISTA. Il giorno '), B(fmtDT(dataAsta, oraAsta)), T(' si proceder\u00e0 all\u2019apertura delle buste presso la sala d\u2019aste di Pro.Ges.S. S.r.l. \u2013 Via Giuseppe Parini n. 29 \u2013 Lecco (Lc), alla presenza '+g.delDella+' '+ruolo+'.')]),
-      P(T('Almeno 30 minuti prima dell\u2019inizio, gli offerenti telematici riceveranno dal Gestore le credenziali per accedere all\u2019area riservata dell\u2019asta. Le offerte cartacee saranno inserite manualmente nel portale www.progess-italia.it.')),
+      P(T(CRED+' Le offerte cartacee saranno inserite manualmente nel portale www.progess-italia.it.')),
       P(T('In caso di unica offerta efficace si procede all\u2019aggiudicazione anche in assenza dell\u2019offerente. In caso di pi\u00f9 offerte valide si d\u00e0 corso alla gara partendo dall\u2019offerta pi\u00f9 alta, con i rilanci minimi fissati. Trascorso il termine di '+minRil+' dall\u2019ultimo rilancio, il Lotto \u00e8 aggiudicato al miglior offerente.')),
       P(T('La cauzione dell\u2019aggiudicatario \u00e8 imputata in acconto sul prezzo. La cauzione dei non aggiudicatari \u00e8 restituita entro 7 giorni lavorativi, dedotte commissioni bancarie pari a \u20ac 5,00.')),
     ]
@@ -366,7 +368,7 @@ async function genAvviso(proc, lotti, opts, logoB64) {
       P(T('Saranno considerate ammissibili esclusivamente le offerte depositate in modalit\u00e0 telematica e che rispettino i requisiti riportati nel presente avviso di vendita.')),
       BR(),
       PSC([B('OFFERTA TELEMATICA:')]),
-      P([T("L'offerta irrevocabile di acquisto dovr\u00e0 essere formulata entro il giorno "), B(isAsin ? fmtD(dataTermine) : fmtD(termineOfferte||dataAsta)), T(" esclusivamente tramite il modulo web \u201cOfferta Telematica\u201d fornito dal Ministero della Giustizia, scaricabile dal portale ministeriale http://venditepubbliche.giustizia.it. L\u2019accesso potr\u00e0 avvenire anche attraverso www.progess-italia.it.")]),
+      P([T("L'offerta irrevocabile di acquisto dovr\u00e0 essere formulata entro il giorno "), B(fmtD(termineOfferte||(isAsin ? '' : dataAsta))), T(" esclusivamente tramite il modulo web \u201cOfferta Telematica\u201d fornito dal Ministero della Giustizia, scaricabile dal portale ministeriale http://venditepubbliche.giustizia.it. L\u2019accesso potr\u00e0 avvenire anche attraverso www.progess-italia.it.")]),
       P([T("L'offerta dovr\u00e0 essere inviata con le modalit\u00e0 previste dall'art. 12 del DM 32/2015 e trasmessa all'indirizzo PEC del Ministero della Giustizia "), B('offertapvp.dgsia@giustiziacert.it'), T('. Una volta trasmessa, non sar\u00e0 pi\u00f9 possibile modificare o cancellare l\u2019offerta.')]),
       P([T('La cauzione, nella misura del '), B(cau + '%'), T(" del prezzo offerto, dovr\u00e0 essere versata ai sensi dell'art. 12 DM 32/2015, mediante bonifico bancario, con accredito almeno entro le ore 12:00 del secondo giorno lavorativo antecedente l\u2019esperimento sul seguente conto corrente:")]),
       BR(),
@@ -381,9 +383,9 @@ async function genAvviso(proc, lotti, opts, logoB64) {
       PSC([B('SVOLGIMENTO DELLA PROCEDURA COMPETITIVA')]),
       P([T('La procedura competitiva si svolger\u00e0 con modalit\u00e0 '), B(isAsin ? 'ASINCRONA TELEMATICA' : 'SINCRONA TELEMATICA'), T(' sul sito di Progess Italia \u2013 www.progess-italia.it.')]),
       ...(isAsin ? [
-        P([T('La gara \u00e8 fissata dal '), B(fmtDT(dataAsta, oraAsta)), T(' al '), B(fmtDT(dataTermine, oraTermine)), T('. Almeno 30 minuti prima dell\u2019inizio, gli offerenti riceveranno le credenziali per accedere all\u2019area riservata.')]),
+        P([T('La gara \u00e8 fissata dal '), B(fmtDT(dataAsta, oraAsta)), T(' al '), B(fmtDT(dataTermine, oraTermine)), T('. '+CRED)]),
       ] : [
-        P([T('Il giorno della gara, almeno 30 minuti prima dell\u2019asta fissata per il '), B(fmtDT(dataAsta, oraAsta)), T(', il presentatore ricever\u00e0 all\u2019indirizzo PEC indicato nell\u2019offerta le credenziali di accesso alla piattaforma.')]),
+        P([T('La gara si terr\u00e0 il giorno '), B(fmtDT(dataAsta, oraAsta)), T('. '+CRED)]),
       ]),
       P(T('Nel caso di unica offerta valida, il Lotto verr\u00e0 aggiudicato all\u2019unico migliore offerente, anche se non collegato telematicamente. Nel caso di pluralit\u00e0 di offerte valide, '+g.ilLaArt+' '+ruolo+' indirà la gara tra gli offerenti, partendo dall\u2019offerta valida pi\u00f9 alta pervenuta, con i rilanci minimi fissati per il Lotto. Trascorso il termine di '+minRil+' dall\u2019ultima offerta senza rilanci, il Lotto sar\u00e0 aggiudicato al miglior offerente.')),
       P(T("L'aggiudicazione \u00e8 definitiva e non verranno prese in considerazione offerte successive, anche in aumento. La cauzione dell\u2019aggiudicatario \u00e8 imputata in acconto sul prezzo. La cauzione dei non aggiudicatari sar\u00e0 restituita entro 7 giorni lavorativi.")),
@@ -421,7 +423,6 @@ async function genAvviso(proc, lotti, opts, logoB64) {
     BR(),
     BLT([T('Il saldo prezzo, dedotta la cauzione gi\u00e0 versata, dovr\u00e0 essere corrisposto entro '+saldo+' giorni dall\u2019aggiudicazione definitiva, a mezzo bonifico bancario sul conto corrente '), B(saldoGestoreCommiss ? ('del Commissionario intestato a ' + (proc.commissionario || 'Commissionario').toUpperCase()) : ('della procedura intestato a ' + (intestazioneProcedura || proc.nome || '').toUpperCase())), T(' \u2013 IBAN: '), B(saldoGestoreCommiss ? (ibanCommissionario || '______________________________') : (ibanProcedura || '______________________________')), T('.')]),
     BLT(T("In caso di mancato versamento del saldo prezzo, l\u2019aggiudicatario sar\u00e0 dichiarato decaduto e la procedura incamerer\u00e0 la cauzione a titolo di penale, salvo il diritto al risarcimento del maggior danno.")),
-    BLT([T('Le eventuali offerte migliorative per un importo non inferiore al 10% del prezzo di aggiudicazione a norma dell\u2019art. 584 c.p.c. dovranno pervenire a mezzo PEC all\u2019indirizzo della procedura e in c.c. a '), B('progess@arubapec.it'), T(', entro 10 giorni dall\u2019aggiudicazione provvisoria.')]),
   ] : [
     BR(),
     PSC([B('PAGAMENTO DEL SALDO PREZZO \u2013 ONERI FISCALI \u2013 DIRITTI D\u2019ASTA')]),
@@ -1254,6 +1255,7 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
               <Inp label="Ora inizio asta" val={oraAsta} set={setOraAsta} placeholder="12:00" />
               <Inp label="Data fine asta" val={dataTermine} set={setDataTermine} type="date" />
               <Inp label="Ora fine asta" val={oraTermine} set={setOraTermine} placeholder="12:00" />
+              <Inp label="Termine presentazione offerte" val={termineOfferte} set={setTermineOfferte} type="date" />
               <Inp label="Extra time / Durata rilanci (minuti)" val={durataRilancio} set={(v)=>{setDurataRilancio(v);save('durataRilancio',v)}} placeholder="1" />
             </>)}
             {/* SINCRONA TELEMATICA: data/ora inizio + durata rilanci + termine offerte */}

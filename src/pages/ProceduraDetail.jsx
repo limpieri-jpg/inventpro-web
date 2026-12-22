@@ -875,6 +875,10 @@ async function _genRelazioneStima(proc, opts, articoli, logoB64) {
     return String(dt.getDate()).padStart(2,'0')+'/'+String(dt.getMonth()+1).padStart(2,'0')+'/'+dt.getFullYear()
   }
   const totVG = articoli.reduce((s,a) => s + parseFloat(a.val_giud||0)*parseFloat(a.qta||1), 0)
+  // La decurtazione prudenziale si applica a parte, sul totale dell'inventario
+  const decPct = Math.max(0, parseFloat(String(decurtazione ?? '15').replace(',','.')) || 0)
+  const decVal = Math.round(totVG * decPct) / 100
+  const netVG  = totVG - decVal
 
   // Pulisce il testo AI: toglie il markdown e le sole frasi che citano il valore di mercato
   const cleanAI = (txt) => txt
@@ -993,7 +997,8 @@ async function _genRelazioneStima(proc, opts, articoli, logoB64) {
   const tblSint = new Table({ width:{size:CW,type:WidthType.DXA}, columnWidths:[S1,S2], borders:BTS, rows:[
     new TableRow({ children:[ mkCell([T('Descrizione',{bold:true,size:20,color:'FFFFFF'})],S1,{fill:'244061'}), mkCell([T('Valore stimato',{bold:true,size:20,color:'FFFFFF'})],S2,{fill:'244061',align:AlignmentType.RIGHT}) ] }),
     new TableRow({ children:[ mkCell([T('Beni mobili e attrezzature aziendali',{size:20})],S1), mkCell([T(eu(totVG),{size:20})],S2,{align:AlignmentType.RIGHT}) ] }),
-    new TableRow({ children:[ mkCell([B('TOTALE',20)],S1,{fill:'EEF2F7'}), mkCell([B(eu(totVG),22)],S2,{fill:'EEF2F7',align:AlignmentType.RIGHT}) ] }),
+    ...(decPct > 0 ? [new TableRow({ children:[ mkCell([T('Decurtazione prudenziale ('+decPct.toString().replace('.',',')+'%)',{size:20})],S1), mkCell([T('\u2013 '+eu(decVal),{size:20})],S2,{align:AlignmentType.RIGHT}) ] })] : []),
+    new TableRow({ children:[ mkCell([B('VALORE DI STIMA COMPLESSIVO',20)],S1,{fill:'EEF2F7'}), mkCell([B(eu(netVG),22)],S2,{fill:'EEF2F7',align:AlignmentType.RIGHT}) ] }),
   ]})
 
   // Testi fallback per ciascuna sezione (linguaggio forense)
@@ -1016,12 +1021,12 @@ async function _genRelazioneStima(proc, opts, articoli, logoB64) {
     P(T('La valutazione dei beni \u00e8 stata condotta secondo il metodo comparativo di mercato, integrato con il metodo del costo di riproduzione deprezzato, tenendo conto dello stato d\u2019uso effettivo, del grado di obsolescenza tecnica ed economica, nonch\u00e9 delle concrete possibilit\u00e0 di realizzo in sede di vendita giudiziale. Si \u00e8 altres\u00ec considerato il livello di specializzazione dei beni, la loro ricollocabilit\u00e0 sul mercato dell\u2019usato e la documentazione tecnica disponibile.')),
     P(T('Nel determinare i valori, si \u00e8 tenuto conto dei seguenti fattori: svalutazione fisiologica dovuta all\u2019utilizzo prolungato; limitata richiesta di mercato per beni destinati ad attivit\u00e0 settoriali specifiche; difficolt\u00e0 di ricollocazione in contesto liquidatorio, caratterizzato da tempi contingentati e limitate opportunit\u00e0 di valorizzazione; contesto di vendita forzata, che notoriamente deprime i valori di realizzo rispetto alle condizioni ordinarie di mercato.')),
     P([B('Contesto di stima: '), T(contestoStima||'Liquidazione giudiziale (valori liquidatori)')]),
-    P([T('Al valore cos\u00ec determinato \u00e8 stata applicata un\u2019ulteriore decurtazione prudenziale del '), B((decurtazione||'15')+'%'), T(', a titolo di visto e piaciuto e per riflettere il rischio di realizzo in sede di vendita giudiziale.')]),
+    P([T('Al totale dei valori dell\u2019inventario \u00e8 applicata, a parte, un\u2019ulteriore decurtazione prudenziale del '), B(decPct.toString().replace('.',',')+'%'), T(', a titolo di visto e piaciuto e per riflettere il rischio di realizzo in sede di vendita giudiziale, come riportato nel prospetto di sintesi.')]),
     ...(noteCriteri ? [P([B('Note aggiuntive: '), T(noteCriteri)])] : []),
   ]
   const fb_concl = [
     P([T('La presente perizia di stima, redatta in ottica di '), T(contesto), T(', rappresenta un quadro realistico e prudenziale del valore di realizzo dei beni appartenenti alla procedura '), B((proc.tipo||'')+' n. '+nrg+' \u2013 '+(proc.nome||'')), T((/\.$/.test(proc.nome||'') ? '' : '.')+' Si evidenzia che i valori indicati tengono debitamente conto delle attuali condizioni del mercato dell\u2019usato per beni strumentali, dello stato d\u2019uso effettivo degli stessi nonch\u00e9 delle concrete possibilit\u00e0 di alienazione in un contesto di vendita forzata.')]),
-    P([T('\u00c8 stato inoltre considerato il carattere specifico e settoriale della dotazione inventariata, fattore che inevitabilmente incide sulle prospettive di collocamento sul mercato. Si precisa che eventuali variazioni delle condizioni di mercato, ovvero differenti modalit\u00e0 di vendita \u2013 sia in blocco che frazionata \u2013 potrebbero determinare oscillazioni rispetto ai valori qui determinati. Il valore complessivo stimato, pari ad '), B(eu(totVG)), T(', costituisce quindi un riferimento attendibile e coerente per le finalit\u00e0 della procedura concorsuale.')]),
+    P([T('\u00c8 stato inoltre considerato il carattere specifico e settoriale della dotazione inventariata, fattore che inevitabilmente incide sulle prospettive di collocamento sul mercato. Si precisa che eventuali variazioni delle condizioni di mercato, ovvero differenti modalit\u00e0 di vendita \u2013 sia in blocco che frazionata \u2013 potrebbero determinare oscillazioni rispetto ai valori qui determinati. Il valore complessivo stimato, al netto della decurtazione prudenziale, pari ad '), B(eu(netVG)), T(', costituisce quindi un riferimento attendibile e coerente per le finalit\u00e0 della procedura concorsuale.')]),
   ]
 
   const doc = new Document({ numbering:{ config:[{ reference:'blt', levels:[{ level:0, format:LevelFormat.BULLET, text:'-', alignment:AlignmentType.LEFT, style:{ paragraph:{ indent:{ left:360, hanging:360 } } } }] }] }, sections:[{
@@ -1119,7 +1124,7 @@ function TabRelazioneStima({ proc }) {
           + (contestoMacro ? '- Macro: '+contestoMacro+'\n' : '')
           + (codiceAteco ? '- ATECO: '+codiceAteco+'\n' : '')
           + '- Contesto stima: '+contestoStima+'\n'
-          + '- Decurtazione: '+decurtazione+'%\n'
+          + '- Decurtazione prudenziale: '+decurtazione+'%, applicata A PARTE sul totale; valore di stima finale '+eu2(totVG*(1-(parseFloat(String(decurtazione).replace(',','.'))||0)/100))+' (cita solo questo come valore finale)\n'
           + (noteCriteri ? '- Note criteri: '+noteCriteri+'\n' : '')
           + (beniEsclusi ? '- Beni esclusi: '+beniEsclusi+'\n' : '')
           + (noteConclusive ? '- Note conclusive: '+noteConclusive+'\n' : '')
