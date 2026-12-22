@@ -8,6 +8,7 @@ import { callAI } from '../lib/ai'
 import { Plus, Search, X, Trash2, Camera, FileDown, Sparkles, AlertTriangle } from 'lucide-react'
 import * as XLSX from 'xlsx'
 import { firmaFoto, urlFirmato } from '../lib/foto'
+import { scaricaVerbaleRitiro } from '../lib/verbaleRitiro'
 
 function fmtEur(n) { return n ? '€ ' + Number(n).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—' }
 
@@ -520,6 +521,12 @@ Rispondi SOLO con JSON valido (no markdown, no commenti):
 
       {/* Azioni */}
       <div style={{display:'flex',justifyContent:'flex-end',gap:10,marginTop:20}}>
+        {form.tipologia_siecic === 'BENE MOBILE REGISTRATO' && (
+          <button className="btn btn-ghost" style={{marginRight:'auto'}} title="Verbale precompilato con i dati della procedura e del mezzo"
+            onClick={() => scaricaVerbaleRitiro(useStore.getState().currentProc || {}, form).catch(e => useStore.getState().notify('Errore: ' + e.message, 'err'))}>
+            Verbale di ritiro
+          </button>
+        )}
         <button className="btn btn-ghost" onClick={() => { useBozze.getState().elimina(key); onAnnulla() }}>Annulla</button>
         <button className="btn btn-primary" onClick={handleSave} disabled={saving || uploading}>
           {saving ? 'Salvataggio…' : articolo?.id ? 'Aggiorna articolo' : 'Crea articolo'}
