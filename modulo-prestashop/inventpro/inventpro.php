@@ -14,7 +14,7 @@ class Inventpro extends Module
     {
         $this->name = 'inventpro';
         $this->tab = 'administration';
-        $this->version = '1.0.2';
+        $this->version = '1.0.3';
         $this->author = 'Pro.Ges.S. S.r.l.';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = array('min' => '1.6', 'max' => '1.6.99.99');

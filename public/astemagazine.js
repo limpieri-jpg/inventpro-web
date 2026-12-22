@@ -168,14 +168,14 @@
     let r = null; try { r = JSON.parse(t).file?.[0] } catch {}
     if (r?.status !== 'ok') throw new Error('foto rifiutata')
   }
-  // Un articolo nuovo nasce con quantità 0: ogni lotto è un pezzo unico, quindi 1
+  // Un articolo nuovo nasce con quantità 0: si mette quella del lotto in InventPro
   const leggiQuantita = async (id) => (await scheda(id, 'Quantities')).querySelector('[name="qty_0"]')?.getAttribute('value')
-  const mettiQuantita = async (id) => {
-    if (await leggiQuantita(id) === '1') return
-    const f = new FormData(), campi = { ajax: 1, action: 'productQuantity', actionQty: 'set_qty', id_product: id, id_product_attribute: 0, value: 1 }
+  const mettiQuantita = async (id, qta) => {
+    if (await leggiQuantita(id) === String(qta)) return
+    const f = new FormData(), campi = { ajax: 1, action: 'productQuantity', actionQty: 'set_qty', id_product: id, id_product_attribute: 0, value: qta }
     for (const k in campi) f.append(k, campi[k])
     await testo(PROD, { method: 'POST', body: f })
-    if (await leggiQuantita(id) !== '1') throw new Error('quantità non salvata')
+    if (await leggiQuantita(id) !== String(qta)) throw new Error('quantità non salvata')
   }
   const creaAsta = async (id, l) => {
     const { d } = await pagina(`${ASTE}&addcog_auctions&id_product=${id}`)
@@ -283,7 +283,7 @@
           let perse = risp.mancanti || 0; const senza = []
           if (s.id) { di('Aggiorno l\'articolo…'); await aggiornaArticolo(s.id, l); id = s.id }
           else { di('Creo l\'articolo…'); id = await creaArticolo(l, sel.value, cat.value) }
-          let senzaQta = false; try { await mettiQuantita(id) } catch { senzaQta = true }
+          let senzaQta = false; try { await mettiQuantita(id, l.quantita || 1) } catch { senzaQta = true }
           let senzaSeo = false; try { const s = await modulo(id, 'Seo'), v = (n) => { const x = s.querySelector(`[name="${n}"]`); return (x?.getAttribute('value') ?? x?.textContent ?? '').trim() }; senzaSeo = v('meta_title_1') !== (l.seoTitolo || '') || v('meta_description_1') !== (l.seoDesc || '') } catch { senzaSeo = true }
           for (let k = 0; k < risp.foto.length; k++) { di(`Carico la foto ${k + 1} di ${risp.foto.length}…`); try { await caricaFoto(id, risp.foto[k]) } catch { perse++ } }
           const gia = await nomiAllegati(id)
@@ -296,7 +296,7 @@
           }
           di('Creo l\'asta…'); const a = await creaAsta(id, l)
           invia({ tipo: 'ip-amag-fatto', id: l.id, codice: l.codice, articolo: id, asta: a.id })
-          const problemi = [senzaQta && 'quantità da mettere a 1', senzaSeo && 'testi SEO da controllare', perse && `${perse} foto non lette o non caricate`, senza.length && 'allegati non caricati: ' + senza.join(', '), a.diversi.length && 'campi da controllare: ' + a.diversi.join(', ')].filter(Boolean).join('; ')
+          const problemi = [senzaQta && `quantità da mettere a ${l.quantita || 1}`, senzaSeo && 'testi SEO da controllare', perse && `${perse} foto non lette o non caricate`, senza.length && 'allegati non caricati: ' + senza.join(', '), a.diversi.length && 'campi da controllare: ' + a.diversi.join(', ')].filter(Boolean).join('; ')
           di(`Creati articolo ${id} e asta ${a.id}, non attivi. ${problemi ? 'Attenzione: ' + problemi + '. ' : ''}`, problemi ? 'av' : 'ok')
         } catch (e) { di((id ? `Articolo ${id} creato ma procedura non completata: ` : 'Non caricato: ') + e.message, 'err') }
         if (id) {

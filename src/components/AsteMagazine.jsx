@@ -144,6 +144,7 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica, onAg
         const s = pubRef.current.testi?.[x.id] || (tutti.data || []).map(y => y.pubblicazione?.testi?.[x.id]).find(Boolean)
         return [x.id, { codice: s?.codice || `${base}-L${x.numero}`.slice(0, 32), titolo: s?.titolo || `LOTTO ${x.numero}: ${x.nome || arts[0]?.desc_breve || 'BENI MOBILI'}`.toUpperCase().slice(0, 120),
           // la descrizione riporta prezzo e scadenza: quella scritta a mano vale solo per questo esperimento
+          ...(pubRef.current.testi?.[x.id]?.quantita !== undefined ? { quantita: pubRef.current.testi[x.id].quantita } : {}),
           ...(s?.seoTitolo !== undefined ? { seoTitolo: s.seoTitolo } : {}), ...(pubRef.current.testi?.[x.id]?.seoDesc !== undefined ? { seoDesc: pubRef.current.testi[x.id].seoDesc } : {}) }]
       })))
       setSel(Object.fromEntries(gara.righe.map(({ l: x }) => [x.id, !pubRef.current.caricati?.[x.id]])))      // i già caricati partono esclusi
@@ -262,6 +263,8 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica, onAg
     if (stessoPdf) await salva(p => ({ ...p, avviso: { ...p.avviso, chiave: nuova } }))
     pronti.current = null; setD(x => ({ ...x, av, gara })); setBozza(null); onAggiornato?.()
   })
+  // Quantità del lotto: somma delle quantità degli articoli in inventario, salvo correzione a mano
+  const qtaLotto = (r) => testi[r.l.id].quantita ?? String(Math.max(1, Math.round(r.arts.reduce((s, a) => s + (Number(a.qta) || 1), 0))))
   // Proposta automatica, sostituita da ciò che si scrive a mano
   const seoLotto = (r) => { const t = testi[r.l.id], a = testiSeo({ titolo: t.titolo, arts: r.arts, base: r.base, e, proc }); return { titolo: t.seoTitolo ?? a.titolo, desc: t.seoDesc ?? a.desc } }
   const testoLotto = (r) => descrizioneLotto({ titolo: testi[r.l.id].titolo.trim(), lotto: r.l, arts: r.arts, e: { ...e, rilancio: r.rilancio }, base: r.base, minima: r.minima })
@@ -302,6 +305,7 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica, onAg
     const cod = scelti.map(r => testi[r.l.id].codice.trim().toLowerCase())
     if (!avvisoOk) err.push(pub.avviso ? 'I dati della gara sono cambiati dopo il PDF: carica l\'avviso definitivo aggiornato.' : 'Carica l\'avviso definitivo in PDF.')
     if (scelti.some(r => !testi[r.l.id].titolo.trim() || !testi[r.l.id].codice.trim() || testi[r.l.id].codice.trim().length > 32)) err.push('Titolo e codice di ogni lotto (codice fino a 32 caratteri).')
+    if (scelti.some(r => !/^[1-9]\d*$/.test(qtaLotto(r).trim()))) err.push('Quantità di ogni lotto: un numero intero, almeno 1.')
     if (new Set(cod).size !== cod.length) err.push('Due lotti hanno lo stesso codice.')
     let url; try { url = new URL(pannello.trim()); if (!SITI.includes(url.origin) || !/^\/admin[^/]+\//.test(url.pathname)) throw 0 } catch { err.push('Indirizzo del pannello di astemagazine, in fondo: copia quello che vedi quando amministri il sito.') }
     if (err.length) { setStato('Non posso ancora aprire astemagazine. Manca:\n' + err.map(x => '\u2022 ' + x).join('\n')); return }
@@ -314,7 +318,7 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica, onAg
     pronti.current = scelti.map(r => {
       const t = testi[r.l.id], titolo = t.titolo.trim()
       return {
-        id: r.l.id, codice: t.codice.trim(), titolo, base: r.base, minima: r.minima, esperimento: Number(e.esperimento), rilancio: r.rilancio, cauzione: numIt(e.cauzione), commissione: numIt(e.commissione),
+        id: r.l.id, codice: t.codice.trim(), titolo, quantita: Number(qtaLotto(r)), base: r.base, minima: r.minima, esperimento: Number(e.esperimento), rilancio: r.rilancio, cauzione: numIt(e.cauzione), commissione: numIt(e.commissione),
         prolungamento: numIt(e.prolungamento), inizio: dt(e.inizio), fine: dt(e.fine), termineCauzione: dt(e.termineCauzione),
         immobile: d.av.tipo_bene === 'immobile' || r.arts.some(a => (a.tipologia_siecic || '').includes('IMMOBILE')), modello: r.arts.length === 1 ? r.arts[0].modello || '' : '', nFoto: report[r.l.id].foto,
         allegati: ['Avviso', 'Report', ...(pub.altri || []).map(f => f.nome)], proc: datiProc, procedura: `${fmtTipo(proc.tipo)} ${numero} ${proc.nome || ''}`,
@@ -407,6 +411,7 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica, onAg
             <div style={{ fontSize: 13, color: f ? 'var(--accent-g)' : 'var(--text2)', marginBottom: 8 }}>{f ? `Caricato il ${quando(f.quando)}: articolo ${f.articolo}, asta ${f.asta}. Attivali su astemagazine dopo il controllo.` : 'Da caricare su astemagazine.'}</div>
             {sel[id] && <><div className="form-grid"><Campo full label={`Titolo lotto ${r.l.numero}`} value={t.titolo} onChange={cambiaTesto(id, 'titolo')} />
               <Campo label={`Codice lotto ${r.l.numero}`} value={t.codice} onChange={cambiaTesto(id, 'codice')} aiuto="Per un nuovo esperimento lascia lo stesso codice: l'articolo viene aggiornato, non duplicato." />
+              <Campo label={`Quantità lotto ${r.l.numero}`} type="number" value={qtaLotto(r)} onChange={cambiaTesto(id, 'quantita')} aiuto="Somma delle quantità degli articoli del lotto." />
               <Campo full label={`Titolo per Google lotto ${r.l.numero}`} value={seoLotto(r).titolo} onChange={cambiaTesto(id, 'seoTitolo')} aiuto={`${seoLotto(r).titolo.length} caratteri, consigliati fino a ${SEO_TITOLO}`} />
               <Campo full label={`Descrizione per Google lotto ${r.l.numero}`} value={seoLotto(r).desc} onChange={cambiaTesto(id, 'seoDesc')} aiuto={`${seoLotto(r).desc.length} caratteri, consigliati fino a ${SEO_DESC}`} /></div>
             {(t.seoTitolo !== undefined || t.seoDesc !== undefined) && <button type="button" className="btn btn-ghost btn-sm" onClick={() => { pronti.current = null; setTesti(x => { const { seoTitolo: _a, seoDesc: _b, ...y } = x[id]; return { ...x, [id]: y } }) }}>Ripristina i testi proposti per Google</button>}{' '}
