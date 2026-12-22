@@ -400,7 +400,7 @@ function TabLog() {
       .select('*')
       .order('created_at', { ascending: false })
       .limit(200)
-    setErrore(error ? (/42P01|PGRST205|does not exist|Could not find/i.test((error.code||'') + ' ' + error.message) ? 'manca' : error.message) : null)
+    setErrore(error ? (/42P01|PGRST205|42501|does not exist|Could not find|permission denied/i.test((error.code||'') + ' ' + error.message) ? 'manca' : error.message) : null)
     const ids = [...new Set((data || []).map(l => l.user_id).filter(Boolean))]
     const { data: prof } = ids.length ? await supabase.from('profiles').select('id,nome,cognome,email').in('id', ids) : { data: [] }
     const pm = Object.fromEntries((prof || []).map(p => [p.id, p]))
@@ -471,7 +471,7 @@ function TabLog() {
       {/* SQL per creare la tabella se non esiste */}
       {(errore==='manca' || logs.length===0) && !loading && (
         <div style={{marginTop:16,padding:'12px 16px',background:'var(--bg)',border:'1px solid var(--border)',borderRadius:8,fontSize:12,color:'var(--text3)'}}>
-          <strong>Per attivare il log attività</strong>, esegui in Supabase SQL Editor:
+          <strong>Per attivare il log attività</strong>, esegui una volta in Supabase SQL Editor (non cancella i log esistenti):
           <pre style={{marginTop:8,fontSize:11,overflowX:'auto',color:'var(--text2)'}}>
 {`CREATE TABLE IF NOT EXISTS activity_log (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -483,6 +483,8 @@ function TabLog() {
   created_at TIMESTAMPTZ DEFAULT now()
 );
 ALTER TABLE activity_log ENABLE ROW LEVEL SECURITY;
+-- Permessi sulla tabella: senza questi compare "permission denied for table activity_log"
+GRANT SELECT, INSERT ON activity_log TO authenticated;
 -- Ogni utente registra solo le proprie azioni; solo gli amministratori le leggono
 DROP POLICY IF EXISTS "Admin only" ON activity_log;
 DROP POLICY IF EXISTS "log_insert_own" ON activity_log;
