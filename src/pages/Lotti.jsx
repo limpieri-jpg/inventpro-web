@@ -5,9 +5,8 @@ import { Topbar, Spinner, Modal, Empty } from '../components/layout'
 import { supabase } from '../lib/supabase'
 import { callAI } from '../lib/ai'
 import { useBozze, chiaveBozza } from '../store/useBozze'
-import { Plus, Trash2, Edit, Package, ChevronDown, ChevronUp, Sparkles, Upload } from 'lucide-react'
+import { Plus, Trash2, Edit, Package, ChevronDown, ChevronUp, Sparkles } from 'lucide-react'
 import { firmaFoto, urlFirmato } from '../lib/foto'
-import AsteMagazine from '../components/AsteMagazine'
 
 function fmtEur(n) {
   if (n === null || n === undefined || n === '') return '\u2014'
@@ -294,14 +293,13 @@ function LottoCard({ lotto, articoli, onEdit, onDelete }) {
 
 // ── Pagina principale ────────────────────────────────────────────────
 export default function Lotti() {
-  const { currentProc, notify, profile } = useStore()
+  const { currentProc, notify } = useStore()
   const navigate = useNavigate()
   const [lotti, setLotti] = useState([])
   const [articoli, setArticoli] = useState([])
   const [loading, setLoading] = useState(true)
   const [showForm, setShowForm] = useState(false)
   const [editLotto, setEditLotto] = useState(null)
-  const [showAmag, setShowAmag] = useState(false)
 
   useEffect(() => {
     if (!currentProc) { navigate('/procedure'); return }
@@ -361,16 +359,11 @@ export default function Lotti() {
       <Topbar
         title="Lotti di vendita"
         subtitle={currentProc.nome}
-        actions={<>
-          {profile?.is_admin && lotti.length > 0 && (
-            <button className="btn btn-ghost btn-sm" onClick={() => setShowAmag(true)}>
-              <Upload size={14} /> Prepara per AsteMagazine
-            </button>
-          )}
+        actions={
           <button className="btn btn-primary btn-sm" onClick={() => { setEditLotto(null); setShowForm(true) }}>
             <Plus size={14} /> Nuovo lotto
           </button>
-        </>}
+        }
       />
       <div style={{ flex: 1, overflowY: 'auto', padding: 24 }}>
         <div className="stats-grid" style={{ gridTemplateColumns: 'repeat(3,1fr)', marginBottom: 20 }}>
@@ -385,8 +378,6 @@ export default function Lotti() {
           lotti.map(l => <LottoCard key={l.id} lotto={l} articoli={articoli} onEdit={openEdit} onDelete={deleteLotto} />)
         )}
       </div>
-
-      {profile?.is_admin && <AsteMagazine open={showAmag} onClose={() => setShowAmag(false)} proc={currentProc} lotti={lotti} articoli={articoli} />}
 
       <Modal open={showForm} onClose={chiudiForm} title={editLotto ? `Modifica lotto ${editLotto.numero}` : 'Nuovo lotto'} wide>
         <LottoForm

@@ -1,6 +1,7 @@
-// Preparazione dei lotti per astemagazine.com (solo amministratori).
-// Il caricamento vero avviene nella scheda di astemagazine, con public/astemagazine.js avviato dai preferiti.
-import { useEffect, useMemo, useRef, useState } from 'react'
+// Pubblicazione di un avviso di vendita su astemagazine.com (solo amministratori).
+// Tutti i dati della gara arrivano dall'avviso salvato in Aste; avviso in PDF e report fotografici restano nell'archivio privato.
+// Il caricamento avviene nella scheda di astemagazine, con public/astemagazine.js.
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { firmaFoto } from '../lib/foto'
 import { useStore } from '../store/useStore'
@@ -9,7 +10,7 @@ import { fmtTipo } from '../lib/tipo'
 
 const SITI = ['https://astemagazine.com', 'https://www.astemagazine.com']
 const MAX = 8 * 1024 * 1024
-const K_URL = 'ip_amag_pannello', K_FATTI = 'ip_amag_caricati'
+const K_URL = 'ip_amag_pannello', BUCKET = 'documenti-aste'
 
 export const numIt = (n) => {
   const s = (n ?? '').toString().replace(/[€%\s]/g, '')
@@ -20,11 +21,8 @@ export const numIt = (n) => {
 const it = (n) => Number(n).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' })
 const pct = (n) => String(n).replace('.', ',')
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]))
-const leggi = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } }
 const locale = (d) => { const p = (x) => String(x).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}` }
 const unisci = (data, ora) => data ? `${String(data).slice(0, 10)}T${(ora || '12:00').slice(0, 5)}` : ''
-// Un file scelto dal disco non può essere inviato da un altro sito: se ne passa una copia in memoria
-const inMemoria = async (f) => { try { return new File([await f.arrayBuffer()], f.name, { type: 'application/pdf' }) } catch { throw new Error(`"${f.name}" non è più leggibile: sceglilo di nuovo`) } }
 const segnalibro = `javascript:(function(){var s=document.createElement('script');s.src='https://limpieri-jpg.github.io/inventpro-web/astemagazine.js?'+Date.now();s.onerror=function(){alert('InventPro non raggiungibile: riprova.')};document.body.appendChild(s)})()`
 
 const codiceProc = (p) => [(fmtTipo(p.tipo).match(/\b[A-Za-z]/g) || ['P']).join('').toUpperCase() + (p.num || ''), (p.anno || '').toString().replace(/[^\d]+/g, '-'), (p.tribunale || '').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase()].filter(Boolean).join('-')
@@ -37,6 +35,32 @@ export function descrizioneLotto({ titolo, lotto, arts, e, base, minima }) {
     + `RILANCI MINIMI in caso di GARA: Euro ${it(numIt(e.rilancio))} <br />DEPOSITO CAUZIONALE: ${pct(numIt(e.cauzione))}% del prezzo offerto <br />DIRITTI D'ASTA: ${pct(numIt(e.commissione))}% oltre IVA al 22%, da calcolarsi sul prezzo di aggiudicazione</p>`
 }
 
+
+// Impronta breve di un contenuto: serve a capire se è cambiato dopo aver salvato un PDF
+const impronta = (x) => { const t = JSON.stringify(x); let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return h.toString(36) + '-' + t.length }
+
+// Dati della gara e prezzi dei lotti, con le stesse regole usate per scrivere l'avviso in Word
+export function datiGara(av, lotti, articoli) {
+  let lm = {}; try { lm = JSON.parse(av.lotti_manual || '[]')?.[0] || {} } catch { /* bozza vecchia */ }
+  // Su astemagazine la sincrona è un'asta a tempo che dura pochi minuti dall'ora fissata e si prolunga a ogni rilancio
+  const sincrona = av.modalita === 'sincrona_amag', inizio = unisci(av.data_asta, av.ora_asta), durata = numIt(av.durata_rilancio || '1')
+  const e = {
+    sincrona, esperimento: String(parseInt(av.n_esperimento) || ''), inizio,
+    fine: !sincrona ? unisci(av.data_avviso, lm._oraTermine) : inizio && durata > 0 ? locale(new Date(new Date(inizio).getTime() + durata * 60000)) : '',
+    termineCauzione: unisci(lm._termineOfferte, sincrona ? lm._oraTermine : lm._oraOfferte), prolungamento: String(av.durata_rilancio || '1'),
+    cauzione: String(av.cauz_default || '10'), commissione: String(av.diritti_default || '2'),
+  }
+  const abb = numIt(av.abbattimento) || 0
+  const scelti = lotti.filter(l => (av.lotti_ids || []).includes(l.id))
+  const righe = scelti.map(l => {
+    const arts = articoli.filter(a => l.articolo_ids.includes(a.id)), base = numIt(l.prezzo_base || av.prezzo_base)
+    const minima = numIt(l.offerta_minima || ((scelti.length === 1 || !l.prezzo_base) && av.offerta_minima) || '')
+    return { l, arts, base, minima: !isNaN(minima) ? minima : abb > 0 ? Math.round(base * (100 - abb)) / 100 : base, rilancio: numIt(l.rilancio_min || av.rilancio_min) }
+  })
+  return { e, righe }
+}
+const chiaveAvviso = ({ e, righe }) => impronta([e, righe.map(r => [r.l.id, r.l.numero, r.l.nome, r.base, r.minima, r.rilancio, [...r.l.articolo_ids].sort()])])
+
 function Campo({ label, value, onChange, type = 'text', aiuto, full }) {
   return (
     <div className={full ? 'form-col-full form-group' : 'form-group'}>
@@ -47,92 +71,74 @@ function Campo({ label, value, onChange, type = 'text', aiuto, full }) {
   )
 }
 
-export default function AsteMagazine({ open, onClose, proc, lotti, articoli }) {
+
+const quando = (s) => s ? new Date(s).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) : '\u2014'
+
+export default function AsteMagazine({ avvisoId, proc, onClose, onModifica }) {
   const { notify, profile } = useStore()
-  const [e, setE] = useState(null)
-  const [righe, setRighe] = useState({})
-  const [avviso, setAvviso] = useState(null)          // file PDF firmato
-  const [altri, setAltri] = useState([])
-  const [conNote, setConNote] = useState(false)
-  const [info, setInfo] = useState('')
-  const [pannello, setPannello] = useState(() => localStorage.getItem(K_URL) || '')
-  const [fatti, setFatti] = useState(() => leggi(K_FATTI, {}))
+  const [d, setD] = useState(null)                    // { av, gara }
+  const [errore, setErrore] = useState('')
+  const [pub, setPubStato] = useState({})
+  const [testi, setTesti] = useState({})
+  const [occupato, setOccupato] = useState('')
   const [stato, setStato] = useState('')
   const [anteprima, setAnteprima] = useState(null)
-  const pronti = useRef(null), finestra = useRef(null), linkRef = useRef(null)
-  const set = (k) => (v) => setE(x => ({ ...x, [k]: v }))
+  const [pannello, setPannello] = useState(() => localStorage.getItem(K_URL) || '')
+  const pubRef = useRef({}), coda = useRef(Promise.resolve()), pronti = useRef(null), finestra = useRef(null), linkRef = useRef(null)
+
+  // Salva nel database lo stato della pubblicazione; le scritture vanno in fila per non sovrascriversi
+  const salva = (fn) => {
+    const p = coda.current.then(async () => {
+      const n = fn(structuredClone(pubRef.current))
+      const { data, error } = await supabase.from('avvisi').update({ pubblicazione: n }).eq('id', avvisoId).select('id')
+      if (error) throw error
+      if (!data?.length) throw new Error('avviso non aggiornato: potrebbe essere stato eliminato')
+      pubRef.current = n; setPubStato(n)
+    })
+    coda.current = p.catch(() => {}); return p
+  }
 
   // React non accetta indirizzi "javascript:": il segnalibro si imposta direttamente sull'elemento
   useEffect(() => { linkRef.current?.setAttribute('href', segnalibro) })
 
   useEffect(() => {
-    if (!open || !proc) return
     let vivo = true
-    setE(null); setAvviso(null); setAltri([]); setStato(''); setAnteprima(null); pronti.current = null
-    supabase.from('avvisi').select('*').eq('proc_id', proc.id).order('updated_at', { ascending: false }).then(({ data }) => {
+    const carica = async () => {
+      const [a, l, r, tutti] = await Promise.all([
+        supabase.from('avvisi').select('*').eq('id', avvisoId).maybeSingle(),
+        supabase.from('lotti').select('*, lotti_articoli(articolo_id)').eq('proc_id', proc.id).order('numero'),
+        supabase.from('v_articoli_con_foto').select('*').eq('proc_id', proc.id).order('sort_order'),
+        supabase.from('avvisi').select('id, pubblicazione').eq('proc_id', proc.id).order('updated_at', { ascending: false }),
+      ])
+      const err = a.error || l.error || r.error || tutti.error; if (err) throw err
+      if (!a.data) throw new Error('avviso non trovato')
       if (!vivo) return
-      const av = (data || []).find(a => a.modalita === 'asincrona_amag')
-      let lm = {}; try { lm = JSON.parse(av?.lotti_manual || '[]')?.[0] || {} } catch { /* bozza vecchia senza dati aggiuntivi */ }
-      const fine = av ? unisci(av.data_avviso, lm._oraTermine) : ''
-      const cau = av && lm._termineOfferte ? unisci(lm._termineOfferte, lm._oraOfferte) : ''
-      setInfo(av ? 'Dati presi dall\'ultimo avviso "Asincrona AsteMagazine" di questa procedura: controllali.'
-        : (data || []).length ? 'Per questa procedura non c\'è un avviso "Asincrona AsteMagazine": inserisci qui i dati della gara.' : 'Nessun avviso salvato per questa procedura: inserisci qui i dati della gara.')
-      setE({
-        esperimento: String(parseInt(av?.n_esperimento) || 1), inizio: av ? unisci(av.data_asta, av.ora_asta) : '', fine,
-        termineCauzione: cau && fine && cau <= fine ? cau : '', cauzione: String(av?.cauz_default ?? '10').replace('%', ''), commissione: String(av?.diritti_default ?? '10').replace('%', ''),
-        rilancio: String(av?.rilancio_min ?? ''), prolungamento: '3', abbattimento: String(av?.abbattimento ?? ''),
-      })
+      const gara = datiGara(a.data, (l.data || []).map(x => ({ ...x, articolo_ids: (x.lotti_articoli || []).map(y => y.articolo_id) })), r.data || [])
+      pubRef.current = a.data.pubblicazione || {}; setPubStato(pubRef.current)
       const base = codiceProc(proc)
-      setRighe(Object.fromEntries(lotti.map(l => {
-        const b = numIt(l.prezzo_base), m = numIt(l.offerta_minima), ab = numIt(av?.abbattimento)
-        return [l.id, {
-          sel: av?.lotti_ids?.length ? av.lotti_ids.includes(l.id) : true, codice: `${base}-L${l.numero}`.slice(0, 32),
-          titolo: `LOTTO ${l.numero}: ${(l.nome || articoli.find(a => l.articolo_ids?.includes(a.id))?.desc_breve || 'BENI MOBILI')}`.toUpperCase().slice(0, 120),
-          base: isNaN(b) ? '' : it(b), minima: !isNaN(m) ? it(m) : isNaN(b) ? '' : it(ab > 0 ? b * (1 - ab / 100) : b),
-        }]
+      setTesti(Object.fromEntries(gara.righe.map(({ l: x, arts }) => {
+        // Il codice identifica l'articolo sul sito: negli esperimenti successivi si riprende quello già usato
+        const s = pubRef.current.testi?.[x.id] || (tutti.data || []).map(y => y.pubblicazione?.testi?.[x.id]).find(Boolean)
+        return [x.id, { codice: s?.codice || `${base}-L${x.numero}`.slice(0, 32), titolo: s?.titolo || `LOTTO ${x.numero}: ${x.nome || arts[0]?.desc_breve || 'BENI MOBILI'}`.toUpperCase().slice(0, 120) }]
       })))
-    })
+      setD({ av: a.data, gara })
+    }
+    carica().catch(x => vivo && setErrore(x.message))
     return () => { vivo = false }
-  }, [open, proc?.id])
+  }, [avvisoId])
 
-  const scelti = useMemo(() => lotti.filter(l => righe[l.id]?.sel), [lotti, righe])
-
-  const controlla = () => {
-    const err = []
-    if (!scelti.length) err.push('Seleziona almeno un lotto.')
-    if (!(Number.isInteger(Number(e.esperimento)) && Number(e.esperimento) > 0)) err.push('Numero di esperimento non valido.')
-    if (!e.inizio || !e.fine || !e.termineCauzione) err.push('Completa inizio gara, fine gara e termine di accredito della cauzione.')
-    else {
-      if (e.fine <= e.inizio) err.push('La fine della gara deve essere dopo l\'inizio.')
-      if (e.fine <= locale(new Date())) err.push('La fine della gara è già passata.')
-      if (e.termineCauzione > e.fine) err.push('Il termine della cauzione deve precedere la fine della gara.')
-    }
-    if (!(numIt(e.rilancio) > 0)) err.push('Inserisci il rilancio minimo.')
-    for (const [k, n] of [['cauzione', 'Cauzione'], ['commissione', 'Diritti d\'asta']]) { const v = numIt(e[k]); if (!(v >= 0 && v <= 100)) err.push(n + ': percentuale non valida.') }
-    if (!(numIt(e.prolungamento) >= 0)) err.push('Minuti di prolungamento non validi.')
-    const cod = new Set()
-    for (const l of scelti) {
-      const r = righe[l.id], b = numIt(r.base), m = numIt(r.minima), n = 'Lotto ' + l.numero + ': '
-      if (!r.titolo.trim() || !r.codice.trim()) err.push(n + 'titolo o codice mancante.')
-      if (r.codice.length > 32) err.push(n + 'codice oltre 32 caratteri.')
-      if (cod.has(r.codice.trim().toLowerCase())) err.push(n + 'codice ripetuto.'); cod.add(r.codice.trim().toLowerCase())
-      if (!(b > 0)) err.push(n + 'prezzo base mancante.')
-      else if (!(m > 0 && m <= b)) err.push(n + 'offerta minima mancante o superiore alla base.')
-      if (!l.articolo_ids?.length) err.push(n + 'nessun articolo assegnato.')
-    }
-    if (!avviso) err.push('Scegli l\'avviso di vendita in PDF.')
-    return err
-  }
-
-  const artDi = (l) => articoli.filter(a => l.articolo_ids?.includes(a.id))
+  const e = d?.gara.e, righe = d?.gara.righe || []
+  const chiave = d ? chiaveAvviso(d.gara) : ''
+  const avvisoOk = pub.avviso && pub.avviso.chiave === chiave
 
   // Foto di un lotto: Map articolo -> file, più il conto di quelle non scaricate
-  const scaricaFoto = async (l) => {
+  const scaricaFoto = async (l, arts, soloElenco) => {
     const ids = l.articolo_ids || []
     const { data, error } = await supabase.from('foto').select('articolo_id, url, sort_order, created_at').in('articolo_id', ids).order('sort_order').order('created_at')
     if (error) throw error
+    if (soloElenco) return data || []
     const righeFoto = await firmaFoto(data || []); const mappa = new Map(); let mancanti = 0
-    const ordinate = artDi(l).flatMap(a => righeFoto.filter(f => f.articolo_id === a.id))
+    const ordinate = arts.flatMap(a => righeFoto.filter(f => f.articolo_id === a.id))
     for (let i = 0; i < ordinate.length; i += 6) {
       const ris = await Promise.all(ordinate.slice(i, i + 6).map(async (f, j) => {
         try { const r = await fetch(f.url); if (!r.ok) throw 0; const b = await r.blob(); const est = b.type === 'image/png' ? 'png' : 'jpg'; return new File([b], `foto-${i + j + 1}.${est}`, { type: b.type || 'image/jpeg' }) } catch { return null }
@@ -141,114 +147,199 @@ export default function AsteMagazine({ open, onClose, proc, lotti, articoli }) {
     }
     return { mappa, mancanti }
   }
-  const creaReport = async (l, mappa) => {
-    const { reportFotograficoLotto } = await import('../lib/reportPdf')
-    const b = await reportFotograficoLotto({
-      proc, lotto: righe[l.id].titolo, esperimento: e.esperimento, articoli: artDi(l), fotoDi: id => mappa.get(id) || [], conNote,
-      logo: localStorage.getItem('ip_logo') || '', studio: localStorage.getItem('ip_studio_nome') || 'Procedure Gestite e Servizi S.r.l.',
-    })
-    return new File([b], `Report fotografico - ${righe[l.id].codice.replace(/[^\w.-]+/g, '_')}.pdf`, { type: 'application/pdf' })
+  const chiaveReport = (r, elenco) => impronta([proc.nome, proc.num, proc.anno, proc.tribunale, e.esperimento, testi[r.l.id].titolo, !!pub.note,
+    r.arts.map(a => [a.id, a.desc_breve, a.desc_estesa, a.marca, a.modello, a.matricola, a.anno_prod, a.stato, a.qta, pub.note ? a.note : '']), elenco.map(f => [f.articolo_id, f.url])])
+
+  // Crea e archivia i report mancanti o non più aggiornati; restituisce i percorsi per lotto
+  const preparaReport = async (conNote = !!pub.note) => {
+    const vecchi = pubRef.current.report || {}, fatti = {}
+    for (const r of righe) {
+      const id = r.l.id, elenco = await scaricaFoto(r.l, r.arts, true), k = chiaveReport(r, elenco)
+      if (vecchi[id]?.chiave === k && !vecchi[id].mancanti) { fatti[id] = vecchi[id]; continue }
+      setOccupato(`Creo il report fotografico del lotto ${r.l.numero}…`)
+      const { mappa, mancanti } = await scaricaFoto(r.l, r.arts)
+      const { reportFotograficoLotto } = await import('../lib/reportPdf')
+      const blob = await reportFotograficoLotto({
+        proc, lotto: testi[id].titolo, esperimento: e.esperimento, articoli: r.arts, fotoDi: x => mappa.get(x) || [], conNote,
+        logo: localStorage.getItem('ip_logo') || '', studio: localStorage.getItem('ip_studio_nome') || 'Procedure Gestite e Servizi S.r.l.',
+      })
+      const percorso = `${proc.id}/${avvisoId}/report-lotto-${id}.pdf`
+      const { error } = await supabase.storage.from(BUCKET).upload(percorso, blob, { upsert: true, contentType: 'application/pdf' })
+      if (error) throw error
+      fatti[id] = { percorso, chiave: k, quando: new Date().toISOString(), foto: elenco.length, mancanti }
+      await salva(p => ({ ...p, report: { ...(p.report || {}), [id]: fatti[id] } }))
+    }
+    return fatti
   }
-  const vediReport = async (l) => {
-    const w = window.open('', '_blank'); setStato(`Preparo il report del lotto ${l.numero}…`)
-    try { const { mappa } = await scaricaFoto(l); const u = URL.createObjectURL(await creaReport(l, mappa)); if (w) w.location = u; else notify('Abilita i popup per vedere il report', 'warn') } catch (x) { w?.close(); notify('Errore: ' + x.message, 'err') }
-    setStato('')
+  const conAttesa = (testo, fn) => async (...a) => { setOccupato(testo); setStato(''); try { await fn(...a) } catch (x) { setStato('Errore: ' + x.message) } setOccupato('') }
+
+  // All'apertura i report si preparano da soli
+  const avviato = useRef(false)
+  useEffect(() => { if (d && !avviato.current && profile?.is_admin && righe.length && e.esperimento) { avviato.current = true; conAttesa('Controllo i report fotografici…', () => preparaReport())() } }, [d])
+
+  const caricaPdf = async (file, percorso) => {
+    if (!/\.pdf$/i.test(file.name) || file.size > MAX) throw new Error(`${file.name}: serve un PDF fino a 8 MB`)
+    const { error } = await supabase.storage.from(BUCKET).upload(percorso, new Blob([await file.arrayBuffer()], { type: 'application/pdf' }), { upsert: true, contentType: 'application/pdf' })
+    if (error) throw error
+  }
+  const scegliAvviso = conAttesa('Salvo l\'avviso…', async (files) => {
+    const f = files[0]; if (!f) return
+    const percorso = `${proc.id}/${avvisoId}/avviso.pdf`; await caricaPdf(f, percorso)
+    await salva(p => ({ ...p, avviso: { percorso, nome: f.name, chiave, quando: new Date().toISOString() } })); pronti.current = null
+  })
+  const aggiungiAltri = conAttesa('Salvo i documenti…', async (files) => {
+    for (const f of [...files]) {
+      const percorso = `${proc.id}/${avvisoId}/altro-${crypto.randomUUID()}.pdf`; await caricaPdf(f, percorso)
+      await salva(p => ({ ...p, altri: [...(p.altri || []), { percorso, nome: f.name }] })); pronti.current = null
+    }
+  })
+  const togliAltro = conAttesa('Tolgo il documento…', async (x) => {
+    await salva(p => ({ ...p, altri: (p.altri || []).filter(y => y.percorso !== x.percorso) })); pronti.current = null
+    await supabase.storage.from(BUCKET).remove([x.percorso])
+  })
+  const cambiaNote = conAttesa('Aggiorno i report…', async (v) => { await salva(p => ({ ...p, note: v })); pronti.current = null; avviato.current = 'note' })
+  useEffect(() => { if (avviato.current === 'note') { avviato.current = true; conAttesa('Aggiorno i report…', () => preparaReport(!!pub.note))() } }, [pub.note])
+  const vedi = async (percorso) => {
+    const w = window.open('', '_blank')
+    const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(percorso, 600)
+    if (error || !w) { w?.close(); notify(error ? 'Errore: ' + error.message : 'Abilita i popup per vedere il documento', 'warn') } else w.location = data.signedUrl
+  }
+  const daArchivio = async (percorso, nome) => {
+    const { data, error } = await supabase.storage.from(BUCKET).download(percorso); if (error) throw new Error(nome + ' non leggibile dall\'archivio')
+    return new File([await data.arrayBuffer()], nome, { type: 'application/pdf' })
   }
 
   const dt = (s) => s.replace('T', ' ') + ':00'
-  const numero = [proc?.num, proc?.anno].filter(Boolean).join('/')
-  const sigla = /^liquidazione|^concordato|^fallimento/i.test(fmtTipo(proc?.tipo)) ? fmtTipo(proc.tipo).split(/\s+/).filter(w => w.length > 3).map(w => w[0].toUpperCase() + '.').join('') : ''
-  const datiProc = { nome: [sigla, numero, proc?.nome].filter(Boolean).join(' ').slice(0, 120), soggetto: proc?.nome || '', numero, tribunale: proc?.tribunale || '', giudice: proc?.giudice || '', curatore: proc?.curatore || '' }
-  const pacchetto = (nFoto) => scelti.map(l => {
-    const r = righe[l.id], arts = artDi(l), base = numIt(r.base), minima = numIt(r.minima), titolo = r.titolo.trim()
-    return {
-      id: l.id, codice: r.codice.trim(), titolo, base, minima, esperimento: Number(e.esperimento), rilancio: numIt(e.rilancio), cauzione: numIt(e.cauzione), commissione: numIt(e.commissione),
-      prolungamento: numIt(e.prolungamento), inizio: dt(e.inizio), fine: dt(e.fine), termineCauzione: dt(e.termineCauzione),
-      immobile: arts.some(a => (a.tipologia_siecic || '').includes('IMMOBILE')), modello: arts.length === 1 ? arts[0].modello || '' : '', nFoto: nFoto[l.id] || 0,
-      allegati: ['Avviso', 'Report', ...altri.map(f => f.name)], proc: datiProc, procedura: `${fmtTipo(proc.tipo)} ${[proc.num, proc.anno].filter(Boolean).join('/')} ${proc.nome || ''}`,
-      descBreve: `<p><strong>${esc(titolo)}</strong><br />${e.esperimento}° esperimento di vendita</p>`, desc: descrizioneLotto({ titolo, lotto: l, arts, e, base, minima }),
-    }
-  })
+  const numero = [proc.num, proc.anno].filter(Boolean).join('/')
+  const sigla = /^liquidazione|^concordato|^fallimento/i.test(fmtTipo(proc.tipo)) ? fmtTipo(proc.tipo).split(/\s+/).filter(w => w.length > 3).map(w => w[0].toUpperCase() + '.').join('') : ''
+  const datiProc = { nome: [sigla, numero, proc.nome].filter(Boolean).join(' ').slice(0, 120), soggetto: proc.nome || '', numero, tribunale: proc.tribunale || '', giudice: proc.giudice || '', curatore: proc.curatore || '' }
+  const testoLotto = (r) => descrizioneLotto({ titolo: testi[r.l.id].titolo.trim(), lotto: r.l, arts: r.arts, e: { ...e, rilancio: r.rilancio }, base: r.base, minima: r.minima })
 
-  const apri = async () => {
-    const err = controlla()
-    let url; try { url = new URL(pannello.trim()); if (!SITI.includes(url.origin) || !/^\/admin[^/]+\//.test(url.pathname)) throw 0 } catch { err.push('Indirizzo del pannello non valido: copia quello che vedi quando amministri astemagazine.') }
-    if (err.length) { setStato('Astemagazine non è stato aperto. Mancano:\n' + err.map(x => '• ' + x).join('\n')); return }
+  // Cosa manca nell'avviso (si corregge lì) e cosa manca qui
+  const mancaAvviso = () => {
+    if (!d) return []
+    const m = []
+    if (!['asincrona_amag', 'sincrona_amag'].includes(d.av.modalita)) m.push('La modalità deve essere "Sincrona" o "Asincrona telematica — AsteMagazine".')
+    if (!righe.length) m.push('Scegli i lotti con "Da procedura": quelli scritti a mano non hanno foto né articoli.')
+    if (!e.esperimento) m.push('Numero di esperimento.')
+    if (!e.inizio || !e.fine || !e.termineCauzione) m.push(e.sincrona ? 'Date: giorno e ora dell\'asta e termine per la presentazione delle offerte.' : 'Date: inizio, fine e termine per la presentazione delle offerte.')
+    else {
+      if (e.fine <= e.inizio) m.push('La fine della gara deve essere dopo l\'inizio.')
+      if (e.fine <= locale(new Date())) m.push('La fine della gara è già passata.')
+      if (e.sincrona && e.termineCauzione > e.inizio) m.push('Il termine per le offerte deve precedere l\'inizio dell\'asta.')
+      else if (e.termineCauzione > e.fine) m.push('Il termine per le offerte deve precedere la fine della gara.')
+    }
+    for (const [k, n] of [['cauzione', 'Cauzione'], ['commissione', 'Diritti d\'asta']]) { const v = numIt(e[k]); if (!(v >= 0 && v <= 100)) m.push(n + ': percentuale non valida.') }
+    if (e.sincrona ? !(Number.isInteger(numIt(e.prolungamento)) && numIt(e.prolungamento) > 0) : !(numIt(e.prolungamento) >= 0)) m.push(e.sincrona ? 'Durata rilanci: minuti interi, per esempio 1, 2 o 3.' : 'Extra time non valido.')
+    for (const r of righe) {
+      const n = `Lotto ${r.l.numero}: `
+      if (!(r.base > 0)) m.push(n + 'prezzo base.')
+      else if (!(r.minima > 0 && r.minima <= r.base)) m.push(n + 'offerta minima mancante o superiore alla base.')
+      if (!(r.rilancio > 0)) m.push(n + 'rilancio minimo.')
+      if (!r.arts.length) m.push(n + 'nessun articolo assegnato.')
+    }
+    return m
+  }
+  const mancanti = mancaAvviso()
+
+  const pubblica = conAttesa('Preparo la pubblicazione…', async () => {
+    const err = []
+    const cod = righe.map(r => testi[r.l.id].codice.trim().toLowerCase())
+    if (!avvisoOk) err.push(pub.avviso ? 'I dati della gara sono cambiati dopo il PDF: carica l\'avviso definitivo aggiornato.' : 'Carica l\'avviso definitivo in PDF.')
+    if (righe.some(r => !testi[r.l.id].titolo.trim() || !testi[r.l.id].codice.trim() || testi[r.l.id].codice.trim().length > 32)) err.push('Titolo e codice di ogni lotto (codice fino a 32 caratteri).')
+    if (new Set(cod).size !== cod.length) err.push('Due lotti hanno lo stesso codice.')
+    let url; try { url = new URL(pannello.trim()); if (!SITI.includes(url.origin) || !/^\/admin[^/]+\//.test(url.pathname)) throw 0 } catch { err.push('Indirizzo del pannello di astemagazine, in fondo: copia quello che vedi quando amministri il sito.') }
+    if (err.length) { setStato('Manca ancora:\n' + err.map(x => '\u2022 ' + x).join('\n')); return }
     const pulito = url.origin + url.pathname.replace(/[^/]*$/, '') + 'index.php'      // senza il codice di sessione
-    localStorage.setItem(K_URL, pulito); setPannello(pulito)
+    localStorage.setItem(K_URL, pulito); setPannello(pulito); pronti.current = null
     finestra.current = window.open(pulito, 'astemagazine')
     if (!finestra.current) { setStato('Il browser ha bloccato la nuova scheda: consenti i popup per InventPro e riprova.'); return }
-    const { data } = await supabase.from('foto').select('articolo_id').in('articolo_id', scelti.flatMap(l => l.articolo_ids || []))
-    const n = {}; scelti.forEach(l => { n[l.id] = (data || []).filter(f => l.articolo_ids.includes(f.articolo_id)).length })
-    pronti.current = pacchetto(n)
+    await salva(p => ({ ...p, testi }))
+    const report = await preparaReport()
+    pronti.current = righe.map(r => {
+      const t = testi[r.l.id], titolo = t.titolo.trim()
+      return {
+        id: r.l.id, codice: t.codice.trim(), titolo, base: r.base, minima: r.minima, esperimento: Number(e.esperimento), rilancio: r.rilancio, cauzione: numIt(e.cauzione), commissione: numIt(e.commissione),
+        prolungamento: numIt(e.prolungamento), inizio: dt(e.inizio), fine: dt(e.fine), termineCauzione: dt(e.termineCauzione),
+        immobile: d.av.tipo_bene === 'immobile' || r.arts.some(a => (a.tipologia_siecic || '').includes('IMMOBILE')), modello: r.arts.length === 1 ? r.arts[0].modello || '' : '', nFoto: report[r.l.id].foto,
+        allegati: ['Avviso', 'Report', ...(pub.altri || []).map(f => f.nome)], proc: datiProc, procedura: `${fmtTipo(proc.tipo)} ${numero} ${proc.nome || ''}`,
+        descBreve: `<p><strong>${esc(titolo)}</strong><br />${e.esperimento}° esperimento di vendita</p>`, desc: testoLotto(r),
+      }
+    })
+    finestra.current.postMessage({ tipo: 'ip-amag-lotti', lotti: pronti.current }, url.origin)      // se il riquadro era già in attesa
     setStato('Ho aperto astemagazine in un\'altra scheda. Accedi se richiesto, poi premi "Carica da InventPro" nella barra dei preferiti. Lascia aperta questa finestra.')
-  }
+  })
 
   // Dialogo con la scheda di astemagazine: si risponde solo a quel sito
   useEffect(() => {
-    if (!open) return
     const ascolta = async (ev) => {
-      if (!SITI.includes(ev.origin) || !ev.data || ev.source !== finestra.current || !pronti.current) return
-      const rispondi = (m) => ev.source.postMessage(m, ev.origin)
-      if (ev.data.tipo === 'ip-amag-pronto') { rispondi({ tipo: 'ip-amag-lotti', lotti: pronti.current }); setStato('Lotti inviati ad astemagazine: prosegui in quella scheda e lascia aperta questa finestra.') }
-      if (ev.data.tipo === 'ip-amag-chiedi-foto') {
-        const l = scelti.find(x => x.id === ev.data.id); if (!l) return
+      if (!SITI.includes(ev.origin) || !ev.data || !finestra.current || ev.source !== finestra.current || !pronti.current) return
+      const rispondi = (m) => ev.source.postMessage(m, ev.origin), m = ev.data
+      if (m.tipo === 'ip-amag-pronto') { rispondi({ tipo: 'ip-amag-lotti', lotti: pronti.current }); setStato('Lotti inviati ad astemagazine: prosegui in quella scheda e lascia aperta questa finestra.') }
+      if (m.tipo === 'ip-amag-chiedi-foto') {
+        const r = righe.find(x => x.l.id === m.id); if (!r) return
         try {
-          const { mappa, mancanti } = await scaricaFoto(l)
-          const allegati = [{ nome: `Avviso di vendita - ${e.esperimento}° esp.`, file: await inMemoria(avviso) }, { nome: `Report fotografico - ${e.esperimento}° esp.`.slice(0, 32), file: await creaReport(l, mappa) },
-            ...await Promise.all(altri.map(async f => ({ nome: f.name.replace(/\.pdf$/i, '').replace(/[<>={}]/g, ' ').slice(0, 32).trim(), file: await inMemoria(f) })))]
-          rispondi({ tipo: 'ip-amag-foto', id: l.id, foto: ev.data.foto ? [...mappa.values()].flat() : [], mancanti, allegati })
-        } catch (x) { rispondi({ tipo: 'ip-amag-foto', id: l.id, errore: 'InventPro: ' + x.message, foto: [], allegati: [] }) }
+          const { mappa, mancanti: perse } = m.foto ? await scaricaFoto(r.l, r.arts) : { mappa: new Map(), mancanti: 0 }
+          const allegati = [
+            { nome: `Avviso di vendita - ${e.esperimento}° esp.`, file: await daArchivio(pubRef.current.avviso.percorso, 'avviso di vendita.pdf') },
+            { nome: `Report fotografico - ${e.esperimento}° esp.`.slice(0, 32), file: await daArchivio(pubRef.current.report[m.id].percorso, 'report fotografico.pdf') },
+            ...await Promise.all((pubRef.current.altri || []).map(async f => ({ nome: f.nome.replace(/\.pdf$/i, '').replace(/[<>={}]/g, ' ').slice(0, 32).trim(), file: await daArchivio(f.percorso, f.nome) })))]
+          rispondi({ tipo: 'ip-amag-foto', id: m.id, foto: [...mappa.values()].flat(), mancanti: perse, allegati })
+        } catch (x) { rispondi({ tipo: 'ip-amag-foto', id: m.id, errore: 'InventPro: ' + x.message, foto: [], allegati: [] }) }
       }
-      if (ev.data.tipo === 'ip-amag-fatto') setFatti(f => { const n = { ...f, [ev.data.id]: { codice: ev.data.codice, articolo: ev.data.articolo, asta: ev.data.asta, esp: e.esperimento, quando: new Date().toISOString() } }; localStorage.setItem(K_FATTI, JSON.stringify(n)); return n })
+      const registra = (fn) => salva(fn).catch(x => setStato('Il caricamento è riuscito ma non sono riuscito a registrarlo in InventPro: ' + x.message))
+      if (m.tipo === 'ip-amag-fatto') registra(p => ({ ...p, caricati: { ...(p.caricati || {}), [m.id]: { codice: m.codice, articolo: m.articolo, asta: m.asta, quando: new Date().toISOString() } } }))
+      // Lotti che sul sito non ci sono (più) per questo esperimento
+      if (m.tipo === 'ip-amag-assenti' && Array.isArray(m.ids) && m.ids.some(i => pubRef.current.caricati?.[i])) registra(p => { m.ids.forEach(i => { delete p.caricati?.[i] }); return p })
     }
     window.addEventListener('message', ascolta); return () => window.removeEventListener('message', ascolta)
   })
 
-  if (!open || !profile?.is_admin) return null
-  // Dopo l'invio i dati non devono cambiare rispetto a quelli già mostrati su astemagazine
-  const tocca = (fn) => (...a) => { if (pronti.current) { pronti.current = null; setStato('Hai modificato i dati: premi di nuovo "Apri astemagazine".') } fn(...a) }
-  const pdf = (files, fn) => { const v = [...files]; const no = v.find(f => !/\.pdf$/i.test(f.name) || f.size > MAX); if (no) { notify(`${no.name}: serve un PDF fino a 8 MB`, 'warn'); return } fn(v) }
+  if (!profile?.is_admin) return null
+  const cambiaTesto = (id, k) => (v) => { pronti.current = null; setTesti(t => ({ ...t, [id]: { ...t[id], [k]: v } })) }
+  const Riga = ({ t, children }) => <div style={{ display: 'flex', gap: 8, fontSize: 13 }}><span style={{ color: 'var(--text2)', minWidth: 170 }}>{t}</span><span style={{ fontWeight: 500 }}>{children}</span></div>
+  const data = (s) => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) + ' ore ' + s.slice(11) : '\u2014'
+  const link = { background: 'none', border: 0, padding: 0, color: 'var(--accent)', font: 'inherit', textDecoration: 'underline', cursor: 'pointer' }
 
   return (
-    <Modal open onClose={onClose} title="Prepara per AsteMagazine" wide
-      footer={<>{stato && <div className="alert alert-warn" role="status" style={{ flex: 1, margin: 0, whiteSpace: 'pre-line', maxHeight: '30vh', overflowY: 'auto' }}>{stato}</div>}<button className="btn btn-ghost" onClick={onClose}>Chiudi</button><button className="btn btn-primary" onClick={apri} disabled={!e}>Apri astemagazine</button></>}>
-      {!e ? <p>Caricamento…</p> : <>
-        <div className="alert alert-warn" style={{ marginBottom: 16 }}>{info} Articoli e aste vengono creati non attivi: li controlli e li attivi tu su astemagazine.</div>
+    <Modal open onClose={onClose} title="Pubblica su AsteMagazine" wide
+      footer={<>{(occupato || stato) && <div className="alert alert-warn" role="status" style={{ flex: 1, margin: 0, whiteSpace: 'pre-line', maxHeight: '30vh', overflowY: 'auto' }}>{occupato || stato}</div>}
+        <button className="btn btn-ghost" onClick={onClose}>Chiudi</button><button className="btn btn-primary" onClick={pubblica} disabled={!d || !!occupato || mancanti.length > 0}>Apri astemagazine</button></>}>
+      {errore ? <div className="alert alert-warn">Non riesco ad aprire l'avviso: {errore}</div> : !d ? <p>Caricamento…</p> : <>
+        {mancanti.length > 0 && <div className="alert alert-warn" style={{ marginBottom: 16, whiteSpace: 'pre-line' }}>{'Da completare nell\'avviso:\n' + mancanti.map(x => '\u2022 ' + x).join('\n')}</div>}
         <div className="form-grid">
-          <div className="form-section">Gara (asta a tempo)</div>
-          <Campo label="N° esperimento di vendita" value={e.esperimento} onChange={tocca(set('esperimento'))} />
-          <Campo label="Rilancio minimo (€)" value={e.rilancio} onChange={tocca(set('rilancio'))} />
-          <Campo label="Inizio gara" type="datetime-local" value={e.inizio} onChange={tocca(set('inizio'))} />
-          <Campo label="Fine gara" type="datetime-local" value={e.fine} onChange={tocca(set('fine'))} />
-          <Campo label="Termine accredito cauzione" type="datetime-local" value={e.termineCauzione} onChange={tocca(set('termineCauzione'))} />
-          <Campo label="Prolungamento (minuti)" value={e.prolungamento} onChange={tocca(set('prolungamento'))} />
-          <Campo label="Cauzione (%)" value={e.cauzione} onChange={tocca(set('cauzione'))} />
-          <Campo label="Diritti d'asta (%)" value={e.commissione} onChange={tocca(set('commissione'))} />
-          <div className="form-section">Allegati</div>
-          <div className="form-group"><label className="form-label">Avviso di vendita (PDF) *</label>
-            <input type="file" accept="application/pdf,.pdf" aria-label="Avviso di vendita in PDF" onChange={tocca(ev => pdf(ev.target.files, v => setAvviso(v[0] || null)))} />
-            <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 4 }}>{avviso ? avviso.name : 'Scegli la versione definitiva, salvata in PDF.'}</div></div>
+          <div className="form-section">Gara, dall'avviso di vendita</div>
+          <div className="form-col-full" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', gap: '6px 24px' }}>
+            <Riga t="Esperimento">{e.esperimento ? e.esperimento + '°' : '\u2014'}</Riga><Riga t="Tipo di gara">{e.sincrona ? 'Sincrona' : 'Asincrona, a tempo'}</Riga><Riga t="Inizio gara">{data(e.inizio)}</Riga>
+            <Riga t="Termine offerte e cauzione">{data(e.termineCauzione)}</Riga><Riga t={e.sincrona ? 'Chiusura senza rilanci' : 'Fine gara'}>{data(e.fine)}</Riga>
+            <Riga t="Cauzione">{pct(numIt(e.cauzione))}%</Riga><Riga t="Diritti d'asta">{pct(numIt(e.commissione))}%</Riga>
+            <Riga t={e.sincrona ? 'Durata e prolungamento' : 'Extra time'}>{e.prolungamento} min</Riga>
+          </div>
+          <div className="form-col-full"><button type="button" className="btn btn-ghost btn-sm" onClick={onModifica}>Modifica l'avviso</button></div>
+          <div className="form-section">Documenti archiviati</div>
+          <div className="form-group"><label className="form-label">Avviso definitivo (PDF) *</label>
+            {pub.avviso && <div style={{ fontSize: 13, marginBottom: 6 }}><button type="button" style={link} onClick={() => vedi(pub.avviso.percorso)}>{pub.avviso.nome}</button>, salvato il {quando(pub.avviso.quando)}</div>}
+            {pub.avviso && !avvisoOk && <div style={{ fontSize: 13, color: 'var(--accent-y)', marginBottom: 6 }}>I dati della gara sono cambiati dopo questo PDF: carica la versione aggiornata.</div>}
+            <input type="file" accept="application/pdf,.pdf" disabled={!!occupato} aria-label="Avviso definitivo in PDF" onChange={ev => { scegliAvviso([...ev.target.files]); ev.target.value = '' }} />
+            <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 4 }}>La versione controllata e firmata, non la bozza in Word.</div></div>
           <div className="form-group"><label className="form-label">Altri documenti (PDF, facoltativi)</label>
-            <input type="file" multiple accept="application/pdf,.pdf" aria-label="Altri documenti in PDF" onChange={tocca(ev => pdf(ev.target.files, setAltri))} />
-            <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 4 }}>{altri.length ? altri.map(f => f.name).join(', ') : 'Perizia, autorizzazione, libretto… Vengono allegati a tutti i lotti scelti.'}</div></div>
-          <div className="form-col-full"><label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13 }}><input type="checkbox" checked={conNote} onChange={tocca(ev => setConNote(ev.target.checked))} />
-            <span>Riporta le note degli articoli nel report fotografico. Il report viene creato da solo per ogni lotto, senza valori di stima. Il documento è pubblico: prima di includere le note, controlla che non ci siano appunti interni.</span></label></div>
+            {(pub.altri || []).map(x => <div key={x.percorso} style={{ fontSize: 13, marginBottom: 6 }}><button type="button" style={link} onClick={() => vedi(x.percorso)}>{x.nome}</button> <button type="button" style={{ ...link, color: 'var(--text2)' }} disabled={!!occupato} onClick={() => togliAltro(x)}>togli</button></div>)}
+            <input type="file" multiple accept="application/pdf,.pdf" disabled={!!occupato} aria-label="Altri documenti in PDF" onChange={ev => { aggiungiAltri([...ev.target.files]); ev.target.value = '' }} />
+            <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 4 }}>Perizia, autorizzazione, libretto… Vengono allegati a tutti i lotti.</div></div>
+          <div className="form-col-full"><label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13 }}><input type="checkbox" checked={!!pub.note} disabled={!!occupato} onChange={ev => cambiaNote(ev.target.checked)} />
+            <span>Riporta le note degli articoli nei report fotografici. I report sono pubblici: prima controlla che non ci siano appunti interni.</span></label></div>
           <div className="form-section">Lotti</div>
         </div>
-        {lotti.map(l => { const r = righe[l.id]; if (!r) return null; const m = (k) => tocca(v => setRighe(x => ({ ...x, [l.id]: { ...x[l.id], [k]: v } }))); const f = fatti[l.id]
-          return <div key={l.id} style={{ borderTop: '1px solid var(--border)', padding: '12px 0' }}>
-            <label style={{ display: 'flex', gap: 8, fontWeight: 600, fontSize: 14, marginBottom: 8 }}><input type="checkbox" checked={r.sel} onChange={ev => m('sel')(ev.target.checked)} />Lotto {l.numero} · {l.articolo_ids?.length || 0} {l.articolo_ids?.length === 1 ? 'articolo' : 'articoli'}</label>
-            {f && <div style={{ fontSize: 12, color: 'var(--accent-y)', marginBottom: 8 }}>Già caricato il {new Date(f.quando).toLocaleDateString('it-IT')} ({f.esp}° esperimento): articolo {f.articolo}, asta {f.asta}, codice {f.codice}.</div>}
-            {r.sel && <><div className="form-grid">
-              <Campo full label="Titolo" value={r.titolo} onChange={m('titolo')} />
-              <Campo label="Prezzo base (€)" value={r.base} onChange={m('base')} />
-              <Campo label="Offerta minima (€)" value={r.minima} onChange={m('minima')} />
-              <Campo label="Codice" value={r.codice} onChange={m('codice')} aiuto="Per un nuovo esperimento lascia lo stesso codice: l'articolo viene aggiornato, non duplicato." />
-            </div>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAnteprima(a => a === l.id ? null : l.id)}>{anteprima === l.id ? 'Nascondi testo' : 'Vedi testo'}</button>{' '}
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => vediReport(l)}>Vedi report fotografico</button>
-            {anteprima === l.id && <div style={{ background: '#fff', color: '#222', padding: 14, borderRadius: 8, marginTop: 8, fontSize: 13 }} dangerouslySetInnerHTML={{ __html: descrizioneLotto({ titolo: r.titolo, lotto: l, arts: artDi(l), e, base: numIt(r.base), minima: numIt(r.minima) }) }} />}</>}
+        {righe.map(r => { const id = r.l.id, t = testi[id], f = pub.caricati?.[id], rep = pub.report?.[id]
+          return <div key={id} style={{ borderTop: '1px solid var(--border)', padding: '12px 0' }}>
+            <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 6 }}>Lotto {r.l.numero} · base € {isNaN(r.base) ? '\u2014' : it(r.base)} · minima € {isNaN(r.minima) ? '\u2014' : it(r.minima)} · rilancio € {isNaN(r.rilancio) ? '\u2014' : it(r.rilancio)}</div>
+            <div style={{ fontSize: 13, color: f ? 'var(--accent-g)' : 'var(--text2)', marginBottom: 8 }}>{f ? `Caricato il ${quando(f.quando)}: articolo ${f.articolo}, asta ${f.asta}. Attivali su astemagazine dopo il controllo.` : 'Da caricare su astemagazine.'}</div>
+            <div className="form-grid"><Campo full label={`Titolo lotto ${r.l.numero}`} value={t.titolo} onChange={cambiaTesto(id, 'titolo')} />
+              <Campo label={`Codice lotto ${r.l.numero}`} value={t.codice} onChange={cambiaTesto(id, 'codice')} aiuto="Per un nuovo esperimento lascia lo stesso codice: l'articolo viene aggiornato, non duplicato." /></div>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAnteprima(a => a === id ? null : id)}>{anteprima === id ? 'Nascondi testo' : 'Vedi testo'}</button>{' '}
+            {rep && <button type="button" className="btn btn-ghost btn-sm" onClick={() => vedi(rep.percorso)}>Vedi report fotografico ({rep.foto} foto)</button>}
+            {rep?.mancanti > 0 && <div style={{ fontSize: 13, color: 'var(--accent-y)', marginTop: 6 }}>{rep.mancanti} foto non lette: riapri questa finestra per riprovare.</div>}
+            {anteprima === id && <div style={{ background: '#fff', color: '#222', padding: 14, borderRadius: 8, marginTop: 8, fontSize: 13 }} dangerouslySetInnerHTML={{ __html: testoLotto(r) }} />}
           </div> })}
         <div className="form-grid" style={{ marginTop: 12 }}>
           <div className="form-section">Collegamento</div>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { terminiProc } from '../lib/genere'
 import { supabase } from '../lib/supabase'
+import AsteMagazine from '../components/AsteMagazine'
 import { useStore } from '../store/useStore'
 import { Topbar, Modal, Empty } from '../components/layout'
 import { useStore as useStoreHook } from '../store/useStore'
@@ -679,7 +680,7 @@ function InpEur({ label, val, set, placeholder='Es: 5.000,00', full=false }) {
   )
 }
 
-function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
+function WizardAvviso({ proc, onClose, onGenerato, notify, initialAvvisoId = null }) {
   const today = new Date().toISOString().slice(0,10)
   // ── Stato wizard persistente via Zustand store ──────────────────────────
   const { wizardAste: savedState, setWizardAste } = useStoreHook()
@@ -815,6 +816,14 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
       const { data: av } = initialAvvisoId
         ? await supabase.from('avvisi').select('*').eq('id', initialAvvisoId).maybeSingle()
         : await supabase.from('avvisi').select('*').eq('proc_id', proc.id).order('updated_at', { ascending: false }).limit(1).maybeSingle()
+      // Avviso nuovo: dall'ultimo si riprendono le condizioni, ma non date, offerta pre-asta e identità, così non lo si sovrascrive
+      const copia = !initialAvvisoId
+      if (av && copia) {
+        Object.assign(av, { data_asta: null, data_avviso: null, offerta_irrev: false, offerta_irrev_data: null, offerta_irrev_importo: null, testo_avvisa: null })
+        if (parseInt(av.n_esperimento)) av.n_esperimento = String(parseInt(av.n_esperimento) + 1)
+        setTestoOfferta(TESTO_OFFERTA_DEFAULT)
+        notify('Condizioni riprese dall\'ultimo avviso: controlla esperimento, date, lotti e prezzi', 'warn')
+      }
       if (av) {
         if (av.modalita)              setTipoAsta(av.modalita)
         if (av.tipo_bene)             setTipoBene(av.tipo_bene)
@@ -851,7 +860,7 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
         // Bozze salvate prima di questa modifica: campo vuoto, da reinserire
         let lm = null
         try { lm = JSON.parse(av.lotti_manual || 'null') } catch(e) {}
-        setTermineOfferte(lm?.[0]?._termineOfferte || '')
+        setTermineOfferte(copia ? '' : lm?.[0]?._termineOfferte || '')
         setOraOfferte(lm?.[0]?._oraOfferte || '12:00')
         if (lm?.[0]?._oraTermine) setOraTermine(lm[0]._oraTermine)
         // Conti scelti per questo avviso (salvati anch'essi dentro lotti_manual)
@@ -859,7 +868,7 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
         if (lm?.[0]?._ibanDir) scegliConto('dir', { iban: lm[0]._ibanDir, banca: lm[0]._bancaDir, intestazione: lm[0]._intDir })
         if (lm) setLotti(lm)
         if (av.lotti_ids?.length)     { setLottiDbSel(av.lotti_ids); setLottiMode('db') }
-        setAvvisoId(av.id)
+        if (!copia) setAvvisoId(av.id)
       } else {
         setTestoOfferta(TESTO_OFFERTA_DEFAULT)
       }
@@ -960,6 +969,7 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
       }))
     : lotti
 
+  // Restituisce l'id dell'avviso salvato, oppure null se il salvataggio non riesce
   const salvaBozza = async () => {
     setSaving(true)
     try {
@@ -995,7 +1005,8 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
         throw new Error(res.error.message + ' | code: ' + res.error.code + ' | details: ' + res.error.details + ' | hint: ' + res.error.hint)
       }
       notify('Bozza salvata', 'ok')
-    } catch(e) { console.error('salvaBozza exception:', e); notify('Errore: '+e.message, 'err') }
+      return res.data?.id || avvisoId
+    } catch(e) { console.error('salvaBozza exception:', e); notify('Errore: '+e.message, 'err'); return null }
     finally { setSaving(false) }
   }
   const salvaTestoAvvisa = salvaBozza
@@ -1003,6 +1014,8 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
   const genera = async () => {
     setGen(true)
     try {
+      // L'avviso generato resta sempre salvato: da lì partono pubblicazione ed esperimenti successivi
+      const idSalvato = await salvaBozza()
       const logo = localStorage.getItem('ip_logo') || null
       const blob = await genAvviso(proc, lottiEffettivi, {
         tipoAsta, tipoBene, nEsperimento, dataAsta, oraAsta, dataTermine, oraTermine,
@@ -1019,8 +1032,9 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
       const a = document.createElement('a'); a.href=url; a.download=nome
       document.body.appendChild(a); a.click(); document.body.removeChild(a)
       setTimeout(()=>URL.revokeObjectURL(url),3000)
-      notify('Avviso di vendita generato', 'ok')
+      notify(idSalvato ? 'Avviso di vendita generato' : 'Avviso generato, ma NON salvato nel database', idSalvato ? 'ok' : 'warn')
       onClose()
+      if (idSalvato && ['asincrona_amag','sincrona_amag'].includes(tipoAsta) && lottiMode === 'db') onGenerato?.(idSalvato)
     } catch(e) { notify('Errore: '+e.message, 'err') }
     finally { setGen(false) }
   }
@@ -1382,37 +1396,47 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
 
 // ─── Pagina principale ────────────────────────────────────────────────────────
 export default function Aste() {
-  const { currentProc, notify, resetWizardAste } = useStore()
+  const { currentProc, notify, resetWizardAste, profile } = useStore()
+  const isAdmin = !!profile?.is_admin
+  const [pubblicaId, setPubblicaId]   = useState(null)
   const [showWizard, setShowWizard]   = useState(false)
   const [avvisi, setAvvisi]           = useState([])
   const [loadingAv, setLoadingAv]     = useState(false)
   const [editAvvisoId, setEditAvvisoId] = useState(null)
+  const [sessione, setSessione]         = useState(0)    // ogni apertura riparte pulita: due avvisi non condividono i dati
 
   const loadAvvisi = async () => {
     if (!currentProc) return
     setLoadingAv(true)
-    const { data } = await supabase.from('avvisi').select('id,modalita,tipo_bene,n_esperimento,data_asta,prezzo_base,status,created_at,updated_at')
+    const { data, error } = await supabase.from('avvisi').select('id,modalita,tipo_bene,n_esperimento,data_asta,prezzo_base,status,lotti_ids,pubblicazione,created_at,updated_at')
       .eq('proc_id', currentProc.id).order('updated_at', { ascending: false })
+    if (error) notify('Avvisi non caricati: ' + error.message, 'err')
     setAvvisi(data || [])
     setLoadingAv(false)
   }
 
-  useEffect(() => { loadAvvisi() }, [currentProc?.id])
+  useEffect(() => { loadAvvisi(); setShowWizard(false); setSessione(0); setPubblicaId(null) }, [currentProc?.id])
 
   const apriNuovo = () => {
     resetWizardAste()
     setEditAvvisoId(null)
+    setSessione(n => n + 1)
     setShowWizard(true)
   }
 
   const apriModifica = (av) => {
-    setEditAvvisoId(av.id)
+    // Riaprendo lo stesso avviso si ritrovano le modifiche non ancora salvate
+    if (!sessione || av.id !== editAvvisoId) { resetWizardAste(); setEditAvvisoId(av.id); setSessione(n => n + 1) }
     setShowWizard(true)
   }
 
   const eliminaBozza = async (id) => {
-    if (!confirm('Eliminare questa bozza avviso?')) return
-    await supabase.from('avvisi').delete().eq('id', id)
+    const p = avvisi.find(a => a.id === id)?.pubblicazione
+    if (!confirm(p?.caricati && Object.keys(p.caricati).length ? 'Questo avviso è già caricato su AsteMagazine: eliminandolo qui, articoli e aste sul sito restano. Eliminare avviso e PDF archiviati?' : 'Eliminare questa bozza avviso?')) return
+    const { error } = await supabase.from('avvisi').delete().eq('id', id)
+    if (error) { notify('Avviso non eliminato: ' + error.message, 'err'); return }
+    const file = [p?.avviso, ...(p?.altri || []), ...Object.values(p?.report || {})].map(x => x?.percorso).filter(Boolean)
+    if (file.length) await supabase.storage.from('documenti-aste').remove(file)
     setAvvisi(av => av.filter(a => a.id !== id))
     notify('Bozza eliminata', 'ok')
   }
@@ -1498,9 +1522,16 @@ export default function Aste() {
                             color: av.status==='pubblicato' ? 'var(--accent-g)' : '#f5a623'}}>
                             {av.status||'bozza'}
                           </span>
+                          {isAdmin && ['asincrona_amag','sincrona_amag'].includes(av.modalita) && (() => {
+                            const tot = (av.lotti_ids || []).length, n = (av.lotti_ids || []).filter(i => av.pubblicazione?.caricati?.[i]).length
+                            return <div style={{fontSize:12,marginTop:4,color: n && n === tot ? 'var(--accent-g)' : 'var(--text2)'}}>{n ? `AsteMagazine: ${n} di ${tot} ${tot === 1 ? 'lotto' : 'lotti'}` : 'AsteMagazine: da pubblicare'}</div>
+                          })()}
                         </td>
                         <td style={{padding:'10px 16px'}}>
-                          <div style={{display:'flex',gap:6,justifyContent:'flex-end'}}>
+                          <div style={{display:'flex',gap:6,justifyContent:'flex-end',flexWrap:'wrap'}}>
+                            {isAdmin && ['asincrona_amag','sincrona_amag'].includes(av.modalita) && (
+                              <button className="btn btn-primary btn-sm" onClick={()=>setPubblicaId(av.id)}>Pubblica su AsteMagazine</button>
+                            )}
                             <button className="btn btn-ghost btn-sm" onClick={()=>apriModifica(av)}
                               title="Modifica e genera">✏️ Modifica</button>
                             <button className="btn btn-ghost btn-sm" style={{color:'var(--accent-r)'}}
@@ -1537,10 +1568,12 @@ export default function Aste() {
               color:'var(--text2)',fontSize:22,cursor:'pointer',lineHeight:1,padding:'2px 6px'}}>×</button>
           </div>
           <div style={{flex:1,overflowY:'auto',padding:24}}>
-            <WizardAvviso proc={currentProc} onClose={()=>{ setShowWizard(false); loadAvvisi() }} notify={notify} initialAvvisoId={editAvvisoId} />
+            {sessione > 0 && <WizardAvviso key={currentProc.id + '-' + sessione} proc={currentProc} onClose={()=>{ setShowWizard(false); loadAvvisi() }} onGenerato={(id) => { if (isAdmin) setPubblicaId(id) }} notify={notify} initialAvvisoId={editAvvisoId} />}
           </div>
         </div>
       </div>
+      {isAdmin && pubblicaId && <AsteMagazine key={pubblicaId} avvisoId={pubblicaId} proc={currentProc} onClose={()=>{ setPubblicaId(null); loadAvvisi() }}
+        onModifica={()=>{ const id = pubblicaId; setPubblicaId(null); apriModifica({ id }) }} />}
     </>
   )
 }
