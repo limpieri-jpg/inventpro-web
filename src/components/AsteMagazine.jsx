@@ -74,12 +74,14 @@ function Campo({ label, value, onChange, type = 'text', aiuto, full }) {
 
 const quando = (s) => s ? new Date(s).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) : '\u2014'
 
-export default function AsteMagazine({ avvisoId, proc, onClose, onModifica }) {
+export default function AsteMagazine({ avvisoId, proc, onClose, onModifica, onAggiornato }) {
   const { notify, profile } = useStore()
   const [d, setD] = useState(null)                    // { av, gara }
   const [errore, setErrore] = useState('')
   const [pub, setPubStato] = useState({})
   const [testi, setTesti] = useState({})
+  const [bozza, setBozza] = useState(null)            // dati della gara in modifica da questa finestra
+  const [sel, setSel] = useState({})                  // lotti da caricare questa volta
   const [occupato, setOccupato] = useState('')
   const [stato, setStato] = useState('')
   const [anteprima, setAnteprima] = useState(null)
@@ -121,13 +123,16 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica }) {
         const s = pubRef.current.testi?.[x.id] || (tutti.data || []).map(y => y.pubblicazione?.testi?.[x.id]).find(Boolean)
         return [x.id, { codice: s?.codice || `${base}-L${x.numero}`.slice(0, 32), titolo: s?.titolo || `LOTTO ${x.numero}: ${x.nome || arts[0]?.desc_breve || 'BENI MOBILI'}`.toUpperCase().slice(0, 120) }]
       })))
-      setD({ av: a.data, gara })
+      setSel(Object.fromEntries(gara.righe.map(({ l: x }) => [x.id, !pubRef.current.caricati?.[x.id]])))      // i già caricati partono esclusi
+      setD({ av: a.data, gara, lotti: (l.data || []).map(x => ({ ...x, articolo_ids: (x.lotti_articoli || []).map(y => y.articolo_id) })), articoli: r.data || [] })
+      const g = gara.e; if (!g.esperimento || !g.inizio || !g.fine || !g.termineCauzione || g.fine <= g.inizio) setBozza(g)      // manca qualcosa: si completa subito qui
     }
     carica().catch(x => vivo && setErrore(x.message))
     return () => { vivo = false }
   }, [avvisoId])
 
   const e = d?.gara.e, righe = d?.gara.righe || []
+  const scelti = righe.filter(r => sel[r.l.id])
   const chiave = d ? chiaveAvviso(d.gara) : ''
   const avvisoOk = pub.avviso && pub.avviso.chiave === chiave
 
@@ -171,7 +176,7 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica }) {
     }
     return fatti
   }
-  const conAttesa = (testo, fn) => async (...a) => { setOccupato(testo); setStato(''); try { await fn(...a) } catch (x) { setStato('Errore: ' + x.message) } setOccupato('') }
+  const conAttesa = (testo, fn) => async (...a) => { setOccupato(testo); setStato(''); try { await fn(...a) } catch (x) { setStato('Attenzione: ' + x.message) } setOccupato('') }
 
   // All'apertura i report si preparano da soli
   const avviato = useRef(false)
@@ -213,6 +218,27 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica }) {
   const numero = [proc.num, proc.anno].filter(Boolean).join('/')
   const sigla = /^liquidazione|^concordato|^fallimento/i.test(fmtTipo(proc.tipo)) ? fmtTipo(proc.tipo).split(/\s+/).filter(w => w.length > 3).map(w => w[0].toUpperCase() + '.').join('') : ''
   const datiProc = { nome: [sigla, numero, proc.nome].filter(Boolean).join(' ').slice(0, 120), soggetto: proc.nome || '', numero, tribunale: proc.tribunale || '', giudice: proc.giudice || '', curatore: proc.curatore || '' }
+  // Completa o corregge i dati della gara: si salvano nell'avviso, non solo qui
+  const salvaGara = conAttesa('Salvo i dati della gara…', async () => {
+    const b = bozza, sinc = e.sincrona, err = []
+    if (!(Number.isInteger(Number(b.esperimento)) && Number(b.esperimento) > 0)) err.push('numero di esperimento')
+    if (!b.inizio) err.push('inizio'); if (!sinc && !b.fine) err.push('fine'); if (!b.termineCauzione) err.push('termine per le offerte')
+    if (!(numIt(b.prolungamento) >= 0)) err.push(sinc ? 'durata' : 'extra time')
+    if (err.length) throw new Error('completa ' + err.join(', ') + '.')
+    if (!sinc && b.fine <= b.inizio) throw new Error('la fine della gara deve essere dopo l\'inizio.')
+    if (b.termineCauzione > (sinc ? b.inizio : b.fine)) throw new Error(sinc ? 'il termine per le offerte deve precedere l\'asta.' : 'il termine per le offerte deve precedere la fine della gara.')
+    let lm = []; try { lm = JSON.parse(d.av.lotti_manual || '[]') || [] } catch { /* bozza vecchia */ }
+    const [gt, ot] = b.termineCauzione.split('T'), [gi, oi] = b.inizio.split('T'), [gf, of] = (b.fine || '').split('T')
+    lm[0] = { desc: '', ...(lm[0] || {}), _termineOfferte: gt, ...(sinc ? { _oraTermine: ot } : { _oraOfferte: ot, _oraTermine: of }) }
+    const campi = { n_esperimento: String(Number(b.esperimento)), data_asta: gi, ora_asta: oi, durata_rilancio: String(numIt(b.prolungamento)), lotti_manual: JSON.stringify(lm), ...(sinc ? {} : { data_avviso: gf }) }
+    const av = { ...d.av, ...campi }, gara = datiGara(av, d.lotti, d.articoli), nuova = chiaveAvviso(gara)
+    const stessoPdf = pub.avviso && nuova !== pub.avviso.chiave && confirm(`Il PDF già caricato ("${pub.avviso.nome}") riporta esattamente questi dati?\n\nOK: tengo il PDF.\nAnnulla: dovrai caricare l'avviso aggiornato.`)
+    const { data: ok, error } = await supabase.from('avvisi').update(campi).eq('id', avvisoId).select('id')
+    if (error) throw error
+    if (!ok?.length) throw new Error('avviso non aggiornato: potrebbe essere stato eliminato')
+    if (stessoPdf) await salva(p => ({ ...p, avviso: { ...p.avviso, chiave: nuova } }))
+    pronti.current = null; setD(x => ({ ...x, av, gara })); setBozza(null); onAggiornato?.()
+  })
   const testoLotto = (r) => descrizioneLotto({ titolo: testi[r.l.id].titolo.trim(), lotto: r.l, arts: r.arts, e: { ...e, rilancio: r.rilancio }, base: r.base, minima: r.minima })
 
   // Cosa manca nell'avviso (si corregge lì) e cosa manca qui
@@ -222,16 +248,18 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica }) {
     if (!['asincrona_amag', 'sincrona_amag'].includes(d.av.modalita)) m.push('La modalità deve essere "Sincrona" o "Asincrona telematica — AsteMagazine".')
     if (!righe.length) m.push('Scegli i lotti con "Da procedura": quelli scritti a mano non hanno foto né articoli.')
     if (!e.esperimento) m.push('Numero di esperimento.')
-    if (!e.inizio || !e.fine || !e.termineCauzione) m.push(e.sincrona ? 'Date: giorno e ora dell\'asta e termine per la presentazione delle offerte.' : 'Date: inizio, fine e termine per la presentazione delle offerte.')
-    else {
-      if (e.fine <= e.inizio) m.push('La fine della gara deve essere dopo l\'inizio.')
+    if (!e.inizio) m.push(e.sincrona ? 'Giorno e ora dell\'asta.' : 'Data di inizio gara.')
+    if (!e.fine && !e.sincrona) m.push('Data di fine gara.')
+    if (!e.termineCauzione) m.push('Termine per la presentazione delle offerte.')
+    if (e.inizio && e.fine) {
+      if (e.fine <= e.inizio) m.push(e.fine === e.inizio ? 'Inizio e fine gara coincidono: correggi la data di fine.' : 'La fine della gara deve essere dopo l\'inizio.')
       if (e.fine <= locale(new Date())) m.push('La fine della gara è già passata.')
-      if (e.sincrona && e.termineCauzione > e.inizio) m.push('Il termine per le offerte deve precedere l\'inizio dell\'asta.')
-      else if (e.termineCauzione > e.fine) m.push('Il termine per le offerte deve precedere la fine della gara.')
+      if (e.termineCauzione && e.sincrona && e.termineCauzione > e.inizio) m.push('Il termine per le offerte deve precedere l\'inizio dell\'asta.')
+      else if (e.termineCauzione && e.termineCauzione > e.fine) m.push('Il termine per le offerte deve precedere la fine della gara.')
     }
     for (const [k, n] of [['cauzione', 'Cauzione'], ['commissione', 'Diritti d\'asta']]) { const v = numIt(e[k]); if (!(v >= 0 && v <= 100)) m.push(n + ': percentuale non valida.') }
     if (e.sincrona ? !(Number.isInteger(numIt(e.prolungamento)) && numIt(e.prolungamento) > 0) : !(numIt(e.prolungamento) >= 0)) m.push(e.sincrona ? 'Durata rilanci: minuti interi, per esempio 1, 2 o 3.' : 'Extra time non valido.')
-    for (const r of righe) {
+    for (const r of scelti) {
       const n = `Lotto ${r.l.numero}: `
       if (!(r.base > 0)) m.push(n + 'prezzo base.')
       else if (!(r.minima > 0 && r.minima <= r.base)) m.push(n + 'offerta minima mancante o superiore alla base.')
@@ -243,20 +271,22 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica }) {
   const mancanti = mancaAvviso()
 
   const pubblica = conAttesa('Preparo la pubblicazione…', async () => {
-    const err = []
-    const cod = righe.map(r => testi[r.l.id].codice.trim().toLowerCase())
+    const err = mancanti.map(x => 'Nell\'avviso: ' + x)
+    if (bozza) err.push('Salva o annulla le modifiche ai dati della gara.')
+    if (righe.length && !scelti.length) err.push('Seleziona almeno un lotto.')
+    const cod = scelti.map(r => testi[r.l.id].codice.trim().toLowerCase())
     if (!avvisoOk) err.push(pub.avviso ? 'I dati della gara sono cambiati dopo il PDF: carica l\'avviso definitivo aggiornato.' : 'Carica l\'avviso definitivo in PDF.')
-    if (righe.some(r => !testi[r.l.id].titolo.trim() || !testi[r.l.id].codice.trim() || testi[r.l.id].codice.trim().length > 32)) err.push('Titolo e codice di ogni lotto (codice fino a 32 caratteri).')
+    if (scelti.some(r => !testi[r.l.id].titolo.trim() || !testi[r.l.id].codice.trim() || testi[r.l.id].codice.trim().length > 32)) err.push('Titolo e codice di ogni lotto (codice fino a 32 caratteri).')
     if (new Set(cod).size !== cod.length) err.push('Due lotti hanno lo stesso codice.')
     let url; try { url = new URL(pannello.trim()); if (!SITI.includes(url.origin) || !/^\/admin[^/]+\//.test(url.pathname)) throw 0 } catch { err.push('Indirizzo del pannello di astemagazine, in fondo: copia quello che vedi quando amministri il sito.') }
-    if (err.length) { setStato('Manca ancora:\n' + err.map(x => '\u2022 ' + x).join('\n')); return }
+    if (err.length) { setStato('Non posso ancora aprire astemagazine. Manca:\n' + err.map(x => '\u2022 ' + x).join('\n')); return }
     const pulito = url.origin + url.pathname.replace(/[^/]*$/, '') + 'index.php'      // senza il codice di sessione
     localStorage.setItem(K_URL, pulito); setPannello(pulito); pronti.current = null
     finestra.current = window.open(pulito, 'astemagazine')
     if (!finestra.current) { setStato('Il browser ha bloccato la nuova scheda: consenti i popup per InventPro e riprova.'); return }
     await salva(p => ({ ...p, testi }))
     const report = await preparaReport()
-    pronti.current = righe.map(r => {
+    pronti.current = scelti.map(r => {
       const t = testi[r.l.id], titolo = t.titolo.trim()
       return {
         id: r.l.id, codice: t.codice.trim(), titolo, base: r.base, minima: r.minima, esperimento: Number(e.esperimento), rilancio: r.rilancio, cauzione: numIt(e.cauzione), commissione: numIt(e.commissione),
@@ -296,6 +326,7 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica }) {
   })
 
   if (!profile?.is_admin) return null
+  const scegli = (fn) => { pronti.current = null; setStato(''); setSel(s => Object.fromEntries(righe.map(r => [r.l.id, fn(r.l.id, !!s[r.l.id])]))) }
   const cambiaTesto = (id, k) => (v) => { pronti.current = null; setTesti(t => ({ ...t, [id]: { ...t[id], [k]: v } })) }
   const Riga = ({ t, children }) => <div style={{ display: 'flex', gap: 8, fontSize: 13 }}><span style={{ color: 'var(--text2)', minWidth: 170 }}>{t}</span><span style={{ fontWeight: 500 }}>{children}</span></div>
   const data = (s) => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) + ' ore ' + s.slice(11) : '\u2014'
@@ -304,7 +335,7 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica }) {
   return (
     <Modal open onClose={onClose} title="Pubblica su AsteMagazine" wide
       footer={<>{(occupato || stato) && <div className="alert alert-warn" role="status" style={{ flex: 1, margin: 0, whiteSpace: 'pre-line', maxHeight: '30vh', overflowY: 'auto' }}>{occupato || stato}</div>}
-        <button className="btn btn-ghost" onClick={onClose}>Chiudi</button><button className="btn btn-primary" onClick={pubblica} disabled={!d || !!occupato || mancanti.length > 0}>Apri astemagazine</button></>}>
+        <button className="btn btn-ghost" onClick={onClose}>Chiudi</button><button className="btn btn-primary" onClick={pubblica} disabled={!d || !!occupato}>{scelti.length ? `Carica ${scelti.length} ${scelti.length === 1 ? 'lotto' : 'lotti'} su AsteMagazine` : 'Carica su AsteMagazine'}</button></>}>
       {errore ? <div className="alert alert-warn">Non riesco ad aprire l'avviso: {errore}</div> : !d ? <p>Caricamento…</p> : <>
         {mancanti.length > 0 && <div className="alert alert-warn" style={{ marginBottom: 16, whiteSpace: 'pre-line' }}>{'Da completare nell\'avviso:\n' + mancanti.map(x => '\u2022 ' + x).join('\n')}</div>}
         <div className="form-grid">
@@ -315,7 +346,19 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica }) {
             <Riga t="Cauzione">{pct(numIt(e.cauzione))}%</Riga><Riga t="Diritti d'asta">{pct(numIt(e.commissione))}%</Riga>
             <Riga t={e.sincrona ? 'Durata e prolungamento' : 'Extra time'}>{e.prolungamento} min</Riga>
           </div>
-          <div className="form-col-full"><button type="button" className="btn btn-ghost btn-sm" onClick={onModifica}>Modifica l'avviso</button></div>
+          {bozza ? <>
+            <Campo label="N° esperimento" value={bozza.esperimento} onChange={v => setBozza(b => ({ ...b, esperimento: v }))} />
+            <Campo label={e.sincrona ? 'Durata e prolungamento (minuti)' : 'Extra time (minuti)'} value={bozza.prolungamento} onChange={v => setBozza(b => ({ ...b, prolungamento: v }))} />
+            <Campo label={e.sincrona ? 'Giorno e ora dell\'asta' : 'Inizio gara'} type="datetime-local" value={bozza.inizio} onChange={v => setBozza(b => ({ ...b, inizio: v }))} />
+            {!e.sincrona && <Campo label="Fine gara" type="datetime-local" value={bozza.fine} onChange={v => setBozza(b => ({ ...b, fine: v }))} />}
+            <Campo label="Termine offerte e cauzione" type="datetime-local" value={bozza.termineCauzione} onChange={v => setBozza(b => ({ ...b, termineCauzione: v }))} />
+            <div className="form-col-full" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <button type="button" className="btn btn-primary btn-sm" disabled={!!occupato} onClick={salvaGara}>Salva nell'avviso</button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setBozza(null)}>Annulla</button>
+              <span style={{ fontSize: 12, color: 'var(--text2)' }}>I dati devono coincidere con l'avviso firmato.</span></div>
+          </> : <div className="form-col-full" style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setBozza({ ...e })}>Modifica date ed esperimento</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onModifica}>Apri l'avviso completo</button></div>}
           <div className="form-section">Documenti archiviati</div>
           <div className="form-group"><label className="form-label">Avviso definitivo (PDF) *</label>
             {pub.avviso && <div style={{ fontSize: 13, marginBottom: 6 }}><button type="button" style={link} onClick={() => vedi(pub.avviso.percorso)}>{pub.avviso.nome}</button>, salvato il {quando(pub.avviso.quando)}</div>}
@@ -328,18 +371,21 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica }) {
             <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 4 }}>Perizia, autorizzazione, libretto… Vengono allegati a tutti i lotti.</div></div>
           <div className="form-col-full"><label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13 }}><input type="checkbox" checked={!!pub.note} disabled={!!occupato} onChange={ev => cambiaNote(ev.target.checked)} />
             <span>Riporta le note degli articoli nei report fotografici. I report sono pubblici: prima controlla che non ci siano appunti interni.</span></label></div>
-          <div className="form-section">Lotti</div>
+          <div className="form-section">Lotti da caricare: {scelti.length} di {righe.length}</div>
+          {righe.length > 1 && <div className="form-col-full" style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => scegli(() => true)}>Seleziona tutti</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => scegli(() => false)}>Deseleziona tutti</button></div>}
         </div>
         {righe.map(r => { const id = r.l.id, t = testi[id], f = pub.caricati?.[id], rep = pub.report?.[id]
           return <div key={id} style={{ borderTop: '1px solid var(--border)', padding: '12px 0' }}>
-            <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 6 }}>Lotto {r.l.numero} · base € {isNaN(r.base) ? '\u2014' : it(r.base)} · minima € {isNaN(r.minima) ? '\u2014' : it(r.minima)} · rilancio € {isNaN(r.rilancio) ? '\u2014' : it(r.rilancio)}</div>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontWeight: 600, fontSize: 14, marginBottom: 6, cursor: 'pointer' }}><input type="checkbox" checked={!!sel[id]} onChange={ev => { const v = ev.target.checked; scegli((x, era) => x === id ? v : era) }} style={{ marginTop: 3 }} /><span>Lotto {r.l.numero}{r.l.nome ? ' · ' + r.l.nome : ''} · base € {isNaN(r.base) ? '\u2014' : it(r.base)} · minima € {isNaN(r.minima) ? '\u2014' : it(r.minima)} · rilancio € {isNaN(r.rilancio) ? '\u2014' : it(r.rilancio)}</span></label>
             <div style={{ fontSize: 13, color: f ? 'var(--accent-g)' : 'var(--text2)', marginBottom: 8 }}>{f ? `Caricato il ${quando(f.quando)}: articolo ${f.articolo}, asta ${f.asta}. Attivali su astemagazine dopo il controllo.` : 'Da caricare su astemagazine.'}</div>
-            <div className="form-grid"><Campo full label={`Titolo lotto ${r.l.numero}`} value={t.titolo} onChange={cambiaTesto(id, 'titolo')} />
+            {sel[id] && <><div className="form-grid"><Campo full label={`Titolo lotto ${r.l.numero}`} value={t.titolo} onChange={cambiaTesto(id, 'titolo')} />
               <Campo label={`Codice lotto ${r.l.numero}`} value={t.codice} onChange={cambiaTesto(id, 'codice')} aiuto="Per un nuovo esperimento lascia lo stesso codice: l'articolo viene aggiornato, non duplicato." /></div>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAnteprima(a => a === id ? null : id)}>{anteprima === id ? 'Nascondi testo' : 'Vedi testo'}</button>{' '}
             {rep && <button type="button" className="btn btn-ghost btn-sm" onClick={() => vedi(rep.percorso)}>Vedi report fotografico ({rep.foto} foto)</button>}
             {rep?.mancanti > 0 && <div style={{ fontSize: 13, color: 'var(--accent-y)', marginTop: 6 }}>{rep.mancanti} foto non lette: riapri questa finestra per riprovare.</div>}
-            {anteprima === id && <div style={{ background: '#fff', color: '#222', padding: 14, borderRadius: 8, marginTop: 8, fontSize: 13 }} dangerouslySetInnerHTML={{ __html: testoLotto(r) }} />}
+            {anteprima === id && <div style={{ background: '#fff', color: '#222', padding: 14, borderRadius: 8, marginTop: 8, fontSize: 13 }} dangerouslySetInnerHTML={{ __html: testoLotto(r) }} />}</>}
           </div> })}
         <div className="form-grid" style={{ marginTop: 12 }}>
           <div className="form-section">Collegamento</div>

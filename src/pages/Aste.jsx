@@ -1012,6 +1012,11 @@ function WizardAvviso({ proc, onClose, onGenerato, notify, initialAvvisoId = nul
   const salvaTestoAvvisa = salvaBozza
 
   const genera = async () => {
+    if (isAsincrona) {
+      const ini = dataAsta + 'T' + (oraAsta || '12:00'), fin = dataTermine + 'T' + (oraTermine || '12:00'), off = termineOfferte ? termineOfferte + 'T' + (oraOfferte || '12:00') : ''
+      const err = !dataAsta || !dataTermine ? 'Completa le date di inizio e fine asta' : fin <= ini ? 'La fine dell\'asta deve essere dopo l\'inizio: controlla Date e orari' : !off ? 'Inserisci il termine di presentazione delle offerte' : off > fin ? 'Il termine delle offerte deve precedere la fine dell\'asta' : ''
+      if (err) { setOpenCards(c => ({ ...c, date: true })); notify(err, 'warn', 6000); return }
+    }
     setGen(true)
     try {
       // L'avviso generato resta sempre salvato: da lì partono pubblicazione ed esperimenti successivi
@@ -1573,6 +1578,7 @@ export default function Aste() {
         </div>
       </div>
       {isAdmin && pubblicaId && <AsteMagazine key={pubblicaId} avvisoId={pubblicaId} proc={currentProc} onClose={()=>{ setPubblicaId(null); loadAvvisi() }}
+        onAggiornato={()=>{ setSessione(0); setEditAvvisoId(null) }}
         onModifica={()=>{ const id = pubblicaId; setPubblicaId(null); apriModifica({ id }) }} />}
     </>
   )
