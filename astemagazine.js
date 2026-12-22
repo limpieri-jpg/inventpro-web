@@ -100,6 +100,7 @@
     return nuove[0]
   }
 
+  const campiSeo = (l) => ({ meta_title_1: l.seoTitolo || '', meta_title_2: l.seoTitolo || '', meta_description_1: l.seoDesc || '', meta_description_2: l.seoDesc || '' })
   const creaArticolo = async (l, proc, cat) => {
     const nomeUrl = l.titolo.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 100) || 'lotto'
     const f = new FormData()
@@ -108,7 +109,7 @@
       name_1: l.titolo, name_2: l.titolo, reference: l.codice, ean13: '', upc: '', active: 0, redirect_type: '404', id_product_redirected: '',
       visibility: 'both', available_for_order: 1, show_price: 1, condition: 'used',
       description_short_1: l.descBreve, description_short_2: l.descBreve, description_1: l.desc, description_2: l.desc,
-      link_rewrite_1: nomeUrl, link_rewrite_2: nomeUrl, wholesale_price: 0, price: l.base, id_tax_rules_group: 1, ecotax: 0, unit_price: 0,
+      link_rewrite_1: nomeUrl, link_rewrite_2: nomeUrl, ...campiSeo(l), wholesale_price: 0, price: l.base, id_tax_rules_group: 1, ecotax: 0, unit_price: 0,
       unity: 'oltre IVA, imposte e oneri di legge', id_category_default: 2, 'categoryBox[]': [2, cat], id_manufacturer: 0,
       product_procedure: proc, product_location_procedure: 0, real_estate: l.immobile ? 1 : 0,
       official_category_reference: '', official_category: '', official_under_category_reference: '', official_under_category: '',
@@ -142,7 +143,7 @@
     if (scelta(await modulo(id, 'ModuleCogprocedures')) !== scelta(proc)) throw new Error('procedura da ricontrollare sull\'articolo')
   }
   // Nuovo esperimento su un articolo già presente: cambiano testo e prezzo
-  const aggiornaArticolo = (id, l) => salvaArticolo(id, { name_1: l.titolo, name_2: l.titolo, description_short_1: l.descBreve, description_short_2: l.descBreve, description_1: l.desc, description_2: l.desc, price: l.base })
+  const aggiornaArticolo = (id, l) => salvaArticolo(id, { name_1: l.titolo, name_2: l.titolo, description_short_1: l.descBreve, description_short_2: l.descBreve, description_1: l.desc, description_2: l.desc, price: l.base, ...campiSeo(l) })
   const nomiAllegati = async (id) => [...(await scheda(id, 'Attachments')).querySelectorAll('#selectAttachment1 option')].map(o => o.textContent.trim())
   const contaFoto = async (id) => ((await testo(`${PROD}&id_product=${id}&updateproduct&action=Images&ajax=1`)).t.match(/imageLine\(\s*["']?\d+/g) || []).length
   // La pagina dell'articolo rifiuta i file oltre circa 2 MB: gli allegati passano da "Documenti Allegati", poi si collegano
@@ -283,6 +284,7 @@
           if (s.id) { di('Aggiorno l\'articolo…'); await aggiornaArticolo(s.id, l); id = s.id }
           else { di('Creo l\'articolo…'); id = await creaArticolo(l, sel.value, cat.value) }
           let senzaQta = false; try { await mettiQuantita(id) } catch { senzaQta = true }
+          let senzaSeo = false; try { const s = await modulo(id, 'Seo'), v = (n) => { const x = s.querySelector(`[name="${n}"]`); return (x?.getAttribute('value') ?? x?.textContent ?? '').trim() }; senzaSeo = v('meta_title_1') !== (l.seoTitolo || '') || v('meta_description_1') !== (l.seoDesc || '') } catch { senzaSeo = true }
           for (let k = 0; k < risp.foto.length; k++) { di(`Carico la foto ${k + 1} di ${risp.foto.length}…`); try { await caricaFoto(id, risp.foto[k]) } catch { perse++ } }
           const gia = await nomiAllegati(id)
           const nuovi = []
@@ -294,7 +296,7 @@
           }
           di('Creo l\'asta…'); const a = await creaAsta(id, l)
           invia({ tipo: 'ip-amag-fatto', id: l.id, codice: l.codice, articolo: id, asta: a.id })
-          const problemi = [senzaQta && 'quantità da mettere a 1', perse && `${perse} foto non lette o non caricate`, senza.length && 'allegati non caricati: ' + senza.join(', '), a.diversi.length && 'campi da controllare: ' + a.diversi.join(', ')].filter(Boolean).join('; ')
+          const problemi = [senzaQta && 'quantità da mettere a 1', senzaSeo && 'testi SEO da controllare', perse && `${perse} foto non lette o non caricate`, senza.length && 'allegati non caricati: ' + senza.join(', '), a.diversi.length && 'campi da controllare: ' + a.diversi.join(', ')].filter(Boolean).join('; ')
           di(`Creati articolo ${id} e asta ${a.id}, non attivi. ${problemi ? 'Attenzione: ' + problemi + '. ' : ''}`, problemi ? 'av' : 'ok')
         } catch (e) { di((id ? `Articolo ${id} creato ma procedura non completata: ` : 'Non caricato: ') + e.message, 'err') }
         if (id) {
