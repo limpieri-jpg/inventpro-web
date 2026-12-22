@@ -440,7 +440,7 @@ function TabLog() {
       )}
       <div className="table-card">
         {loading ? <Spinner/> : filtered.length===0 ? (
-          <Empty icon="📋" title="Nessun log" sub={logs.length===0?"Nessuna attività registrata":"Nessun risultato per i filtri impostati"}/>
+          <Empty icon="📋" title="Nessun log" sub={errore==="manca" ? "Il database non consente ancora di leggere il registro: segui le istruzioni qui sotto" : logs.length===0 ? "Nessuna attività registrata finora: compariranno le prossime operazioni (salvataggi, documenti, accessi)" : "Nessun risultato per i filtri impostati"}/>
         ) : (
           <table>
             <thead>
@@ -469,7 +469,7 @@ function TabLog() {
       </div>
 
       {/* SQL per creare la tabella se non esiste */}
-      {(errore==='manca' || logs.length===0) && !loading && (
+      {errore==='manca' && !loading && (
         <div style={{marginTop:16,padding:'12px 16px',background:'var(--bg)',border:'1px solid var(--border)',borderRadius:8,fontSize:12,color:'var(--text3)'}}>
           <strong>Per attivare il log attività</strong>, esegui una volta in Supabase SQL Editor (non cancella i log esistenti):
           <pre style={{marginTop:8,fontSize:11,overflowX:'auto',color:'var(--text2)'}}>
