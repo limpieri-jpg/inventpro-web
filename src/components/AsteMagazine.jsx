@@ -23,6 +23,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, m => ({ '&': '&amp;', '<':
 const leggi = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } }
 const locale = (d) => { const p = (x) => String(x).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}` }
 const unisci = (data, ora) => data ? `${String(data).slice(0, 10)}T${(ora || '12:00').slice(0, 5)}` : ''
+// Un file scelto dal disco non può essere inviato da un altro sito: se ne passa una copia in memoria
+const inMemoria = async (f) => { try { return new File([await f.arrayBuffer()], f.name, { type: 'application/pdf' }) } catch { throw new Error(`"${f.name}" non è più leggibile: sceglilo di nuovo`) } }
 const segnalibro = `javascript:(function(){var s=document.createElement('script');s.src='https://limpieri-jpg.github.io/inventpro-web/astemagazine.js?'+Date.now();s.onerror=function(){alert('InventPro non raggiungibile: riprova.')};document.body.appendChild(s)})()`
 
 const codiceProc = (p) => [(fmtTipo(p.tipo).match(/\b[A-Za-z]/g) || ['P']).join('').toUpperCase() + (p.num || ''), (p.anno || '').toString().replace(/[^\d]+/g, '-'), (p.tribunale || '').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase()].filter(Boolean).join('-')
@@ -154,13 +156,16 @@ export default function AsteMagazine({ open, onClose, proc, lotti, articoli }) {
   }
 
   const dt = (s) => s.replace('T', ' ') + ':00'
+  const numero = [proc?.num, proc?.anno].filter(Boolean).join('/')
+  const sigla = /^liquidazione|^concordato|^fallimento/i.test(fmtTipo(proc?.tipo)) ? fmtTipo(proc.tipo).split(/\s+/).filter(w => w.length > 3).map(w => w[0].toUpperCase() + '.').join('') : ''
+  const datiProc = { nome: [sigla, numero, proc?.nome].filter(Boolean).join(' ').slice(0, 120), soggetto: proc?.nome || '', numero, tribunale: proc?.tribunale || '', giudice: proc?.giudice || '', curatore: proc?.curatore || '' }
   const pacchetto = (nFoto) => scelti.map(l => {
     const r = righe[l.id], arts = artDi(l), base = numIt(r.base), minima = numIt(r.minima), titolo = r.titolo.trim()
     return {
       id: l.id, codice: r.codice.trim(), titolo, base, minima, esperimento: Number(e.esperimento), rilancio: numIt(e.rilancio), cauzione: numIt(e.cauzione), commissione: numIt(e.commissione),
       prolungamento: numIt(e.prolungamento), inizio: dt(e.inizio), fine: dt(e.fine), termineCauzione: dt(e.termineCauzione),
       immobile: arts.some(a => (a.tipologia_siecic || '').includes('IMMOBILE')), modello: arts.length === 1 ? arts[0].modello || '' : '', nFoto: nFoto[l.id] || 0,
-      allegati: ['Avviso', 'Report', ...altri.map(f => f.name)], procedura: `${fmtTipo(proc.tipo)} ${[proc.num, proc.anno].filter(Boolean).join('/')} ${proc.nome || ''}`,
+      allegati: ['Avviso', 'Report', ...altri.map(f => f.name)], proc: datiProc, procedura: `${fmtTipo(proc.tipo)} ${[proc.num, proc.anno].filter(Boolean).join('/')} ${proc.nome || ''}`,
       descBreve: `<p><strong>${esc(titolo)}</strong><br />${e.esperimento}° esperimento di vendita</p>`, desc: descrizioneLotto({ titolo, lotto: l, arts, e, base, minima }),
     }
   })
@@ -168,7 +173,7 @@ export default function AsteMagazine({ open, onClose, proc, lotti, articoli }) {
   const apri = async () => {
     const err = controlla()
     let url; try { url = new URL(pannello.trim()); if (!SITI.includes(url.origin) || !/^\/admin[^/]+\//.test(url.pathname)) throw 0 } catch { err.push('Indirizzo del pannello non valido: copia quello che vedi quando amministri astemagazine.') }
-    if (err.length) { setStato(err.join('\n')); return }
+    if (err.length) { setStato('Astemagazine non è stato aperto. Mancano:\n' + err.map(x => '• ' + x).join('\n')); return }
     const pulito = url.origin + url.pathname.replace(/[^/]*$/, '') + 'index.php'      // senza il codice di sessione
     localStorage.setItem(K_URL, pulito); setPannello(pulito)
     finestra.current = window.open(pulito, 'astemagazine')
@@ -190,8 +195,8 @@ export default function AsteMagazine({ open, onClose, proc, lotti, articoli }) {
         const l = scelti.find(x => x.id === ev.data.id); if (!l) return
         try {
           const { mappa, mancanti } = await scaricaFoto(l)
-          const allegati = [{ nome: `Avviso di vendita - ${e.esperimento}° esp.`, file: avviso }, { nome: `Report fotografico - ${e.esperimento}° esp.`.slice(0, 32), file: await creaReport(l, mappa) },
-            ...altri.map(f => ({ nome: f.name.replace(/\.pdf$/i, '').replace(/[<>={}]/g, ' ').slice(0, 32).trim(), file: f }))]
+          const allegati = [{ nome: `Avviso di vendita - ${e.esperimento}° esp.`, file: await inMemoria(avviso) }, { nome: `Report fotografico - ${e.esperimento}° esp.`.slice(0, 32), file: await creaReport(l, mappa) },
+            ...await Promise.all(altri.map(async f => ({ nome: f.name.replace(/\.pdf$/i, '').replace(/[<>={}]/g, ' ').slice(0, 32).trim(), file: await inMemoria(f) })))]
           rispondi({ tipo: 'ip-amag-foto', id: l.id, foto: ev.data.foto ? [...mappa.values()].flat() : [], mancanti, allegati })
         } catch (x) { rispondi({ tipo: 'ip-amag-foto', id: l.id, errore: 'InventPro: ' + x.message, foto: [], allegati: [] }) }
       }
@@ -207,7 +212,7 @@ export default function AsteMagazine({ open, onClose, proc, lotti, articoli }) {
 
   return (
     <Modal open onClose={onClose} title="Prepara per AsteMagazine" wide
-      footer={<><button className="btn btn-ghost" onClick={onClose}>Chiudi</button><button className="btn btn-primary" onClick={apri} disabled={!e}>Apri astemagazine</button></>}>
+      footer={<>{stato && <div className="alert alert-warn" role="status" style={{ flex: 1, margin: 0, whiteSpace: 'pre-line', maxHeight: '30vh', overflowY: 'auto' }}>{stato}</div>}<button className="btn btn-ghost" onClick={onClose}>Chiudi</button><button className="btn btn-primary" onClick={apri} disabled={!e}>Apri astemagazine</button></>}>
       {!e ? <p>Caricamento…</p> : <>
         <div className="alert alert-warn" style={{ marginBottom: 16 }}>{info} Articoli e aste vengono creati non attivi: li controlli e li attivi tu su astemagazine.</div>
         <div className="form-grid">
@@ -251,7 +256,6 @@ export default function AsteMagazine({ open, onClose, proc, lotti, articoli }) {
           <div className="form-col-full" style={{ fontSize: 13 }}>Solo la prima volta: trascina questo pulsante nella barra dei preferiti (Ctrl+Maiusc+B per mostrarla).{' '}
             <a ref={linkRef} onClick={ev => ev.preventDefault()} draggable className="btn btn-ghost btn-sm" style={{ display: 'inline-flex', cursor: 'grab' }}>Carica da InventPro</a></div>
         </div>
-        {stato && <div className="alert alert-warn" role="status" style={{ marginTop: 14, whiteSpace: 'pre-line' }}>{stato}</div>}
       </>}
     </Modal>
   )
