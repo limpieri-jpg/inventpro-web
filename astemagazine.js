@@ -1,9 +1,10 @@
-/* InventPro → AsteMagazine. Si avvia dal pulsante nei preferiti, dentro il pannello di astemagazine.com
-   aperto da InventPro. Usa la sessione già attiva: nessuna password viene letta o salvata.
+/* InventPro → AsteMagazine. Si avvia da solo con il modulo PrestaShop "inventpro" (vedi modulo-prestashop),
+   oppure dal pulsante nei preferiti, dentro il pannello di astemagazine.com aperto da InventPro. Usa la sessione già attiva: nessuna password viene letta o salvata.
    Articoli e aste vengono sempre creati NON attivi. */
 (() => {
   const APP = 'https://limpieri-jpg.github.io'
-  if (!/^(www\.)?astemagazine\.com$/.test(location.hostname)) { alert('Usa questo pulsante dentro il pannello di amministrazione di astemagazine.com.'); return }
+  const AUTO = window.__ipAmagAuto === true; delete window.__ipAmagAuto      // avviato dal modulo: resta invisibile finché InventPro non risponde
+  if (!/^(www\.)?astemagazine\.com$/.test(location.hostname)) { if (AUTO) return; alert('Usa questo pulsante dentro il pannello di amministrazione di astemagazine.com.'); return }
   document.getElementById('ip-amag')?.remove()
   window.__ipAmagStop?.()
 
@@ -12,7 +13,11 @@
   const PROD = link('AdminProducts'), ASTE = link('AdminCogAuctions'), ALLEG = link('AdminAttachments'), MODULI = link('AdminModules')
 
   const host = document.createElement('div'); host.id = 'ip-amag'
-  const root = host.attachShadow({ mode: 'open' }); document.body.appendChild(host)
+  const root = host.attachShadow({ mode: 'open' }); if (!AUTO) document.body.appendChild(host)
+  // In automatico il riquadro non si ripresenta, cambiando pagina, dopo che è stato chiuso o ha finito
+  let giro = null
+  const K = 'ip_amag_chiuso', chiuso = (g) => { try { return !!g && sessionStorage.getItem(K) === String(g) } catch { return false } }
+  const segnaChiuso = () => { if (AUTO && giro) try { sessionStorage.setItem(K, String(giro)) } catch {} }
   root.innerHTML = `<style>
     :host{all:initial} *{box-sizing:border-box;font-family:Arial,sans-serif}
     .b{position:fixed;top:16px;right:16px;width:min(460px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;z-index:2147483000;background:#fff;color:#1b2733;border:1px solid #b8c4d0;border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.3);padding:16px;font-size:14px;line-height:1.4}
@@ -30,22 +35,26 @@
   const attese = {}
   const ascolta = (e) => {
     if (e.origin !== APP || e.source !== window.opener || !e.data) return
-    if (e.data.tipo === 'ip-amag-lotti' && !lotti) { lotti = e.data.lotti; mostra().catch(er => dire('Errore: ' + er.message, 'err')) }
+    if (e.data.tipo === 'ip-amag-lotti' && !lotti) {
+      if (AUTO && chiuso(e.data.giro)) return
+      giro = e.data.giro; lotti = e.data.lotti; if (!host.isConnected) document.body.appendChild(host)
+      mostra().catch(er => dire('Errore: ' + er.message, 'err')) }
     if (e.data.tipo === 'ip-amag-foto') { attese[e.data.id]?.(e.data); delete attese[e.data.id] }
   }
   window.addEventListener('message', ascolta)
   const avvisaUscita = (e) => { if (inCorso) { e.preventDefault(); e.returnValue = '' } }
   window.addEventListener('beforeunload', avvisaUscita)
   window.__ipAmagStop = () => { finito = true; window.removeEventListener('message', ascolta); window.removeEventListener('beforeunload', avvisaUscita) }
-  root.querySelector('.x').onclick = () => { if (inCorso) return; window.__ipAmagStop(); host.remove() }
+  root.querySelector('.x').onclick = () => { if (inCorso) return; segnaChiuso(); window.__ipAmagStop(); host.remove() }
 
+  if (AUTO && (!PROD || !ASTE || !ALLEG || !window.opener)) { window.__ipAmagStop(); return }
   if (!PROD || !ASTE || !ALLEG) { dire('Accedi prima al pannello di astemagazine, poi premi di nuovo il pulsante.', 'err'); return }
   if (!window.opener) { dire('Questa scheda non è stata aperta da InventPro. In InventPro completa "Prepara per AsteMagazine" e premi "Apri astemagazine": si apre una nuova scheda, ed è lì che va premuto questo pulsante.', 'err'); return }
 
   const invia = (m) => window.opener?.postMessage(m, APP)
   dire('Attendo i lotti da InventPro…')
-  invia({ tipo: 'ip-amag-pronto' })
-  setTimeout(() => { if (!lotti && !finito) dire('InventPro non risponde. Lascia aperta in InventPro la finestra "Prepara per AsteMagazine" e premi di nuovo il pulsante.', 'err') }, 6000)
+  invia({ tipo: 'ip-amag-pronto', modulo: AUTO })
+  setTimeout(() => { if (!AUTO && !lotti && !finito) dire('InventPro non risponde. Lascia aperta in InventPro la finestra "Prepara per AsteMagazine" e premi di nuovo il pulsante.', 'err') }, 6000)
 
   // ── Chiamate al pannello ──────────────────────────────────────────────
   const testo = async (u, o) => {
@@ -282,7 +291,7 @@
           const a1 = el('a', 'Apri l\'articolo'); a1.href = `${PROD}&id_product=${id}&updateproduct`; a1.target = '_blank'; a1.rel = 'noopener'; esito.append(a1)
         }
       }
-      inCorso = false; btn.textContent = 'Fatto'
+      inCorso = false; segnaChiuso(); btn.textContent = 'Fatto'
     }
   }
 })()
