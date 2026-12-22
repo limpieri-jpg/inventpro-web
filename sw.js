@@ -28,8 +28,10 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url)
   if (url.hostname.includes('supabase') || url.hostname.includes('anthropic') || url.hostname.includes('resend')) return
 
+  // La pagina va sempre richiesta al server, altrimenti dopo una pubblicazione il browser può riproporre la versione vecchia
+  const richiesta = e.request.mode === 'navigate' ? fetch(e.request, { cache: 'no-cache' }) : fetch(e.request)
   e.respondWith(
-    fetch(e.request)
+    richiesta
       .then(res => {
         // Cacha le risorse statiche (JS, CSS, font)
         if (res.ok && (url.pathname.match(/\.(js|css|woff2?|png|jpg|svg)$/) || url.pathname === '/inventpro-web/')) {
