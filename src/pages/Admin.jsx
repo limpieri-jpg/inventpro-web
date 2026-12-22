@@ -388,28 +388,27 @@ function TabLog() {
   const [loading, setLoading] = useState(true)
   const [search, setSearch]   = useState('')
   const [filterType, setFilter] = useState('')
+  const [errore, setErrore]   = useState(null)
 
   useEffect(() => { loadLogs() }, [])
 
   const loadLogs = async () => {
     setLoading(true)
+    // Nomi utente letti a parte: il collegamento diretto a profiles fallisce se la relazione non è dichiarata
     const { data, error } = await supabase
       .from('activity_log')
-      .select('*, profiles(nome,cognome,email)')
+      .select('*')
       .order('created_at', { ascending: false })
       .limit(200)
-    if (error) {
-      // Tabella non ancora creata
-      if (error.code === '42P01') {
-        notify('Tabella activity_log non trovata — eseguire la migration SQL', 'warn', 8000)
-      } else {
-        notify('Errore: ' + error.message, 'err')
-      }
-    }
-    setLogs(data || [])
+    setErrore(error ? (/42P01|PGRST205|does not exist|Could not find/i.test((error.code||'') + ' ' + error.message) ? 'manca' : error.message) : null)
+    const ids = [...new Set((data || []).map(l => l.user_id).filter(Boolean))]
+    const { data: prof } = ids.length ? await supabase.from('profiles').select('id,nome,cognome,email').in('id', ids) : { data: [] }
+    const pm = Object.fromEntries((prof || []).map(p => [p.id, p]))
+    setLogs((data || []).map(l => ({ ...l, profiles: pm[l.user_id] || null })))
     setLoading(false)
   }
 
+  const ACTION_LABEL = { login:'Accesso', logout:'Uscita', create:'Creazione', update:'Salvataggio', delete:'Eliminazione', generate:'Documento generato', error:'Errore' }
   const ACTION_ICONS = {
     login: '🔑', logout: '👋', create: '➕', update: '✏️',
     delete: '🗑️', generate: '📄', error: '❌'
@@ -430,12 +429,15 @@ function TabLog() {
           value={search} onChange={e=>setSearch(e.target.value)}/>
         <select className="form-input" style={{maxWidth:180}} value={filterType} onChange={e=>setFilter(e.target.value)}>
           <option value="">Tutte le azioni</option>
-          {actionTypes.map(a=><option key={a} value={a}>{a}</option>)}
+          {actionTypes.map(a=><option key={a} value={a}>{ACTION_LABEL[a]||a}</option>)}
         </select>
         <button className="btn btn-ghost btn-sm" onClick={loadLogs}>↻ Aggiorna</button>
         <span style={{fontSize:12,color:'var(--text3)',marginLeft:'auto'}}>Ultimi 200 eventi</span>
       </div>
 
+      {errore && errore !== 'manca' && (
+        <div className="alert alert-warn" style={{marginBottom:12}}>Impossibile leggere il registro: {errore}</div>
+      )}
       <div className="table-card">
         {loading ? <Spinner/> : filtered.length===0 ? (
           <Empty icon="📋" title="Nessun log" sub={logs.length===0?"Nessuna attività registrata":"Nessun risultato per i filtri impostati"}/>
@@ -449,11 +451,11 @@ function TabLog() {
                 <tr key={l.id||i}>
                   <td style={{fontSize:12,color:'var(--text3)',whiteSpace:'nowrap'}}>{fmtDateTime(l.created_at)}</td>
                   <td style={{fontSize:13}}>
-                    {l.profiles ? `${l.profiles.nome} ${l.profiles.cognome}` : <span style={{color:'var(--text3)'}}>Sistema</span>}
+                    {l.profiles ? `${l.profiles.nome||''} ${l.profiles.cognome||''}`.trim() || l.profiles.email : <span style={{color:'var(--text3)'}}>Sistema</span>}
                   </td>
                   <td>
                     <span style={{fontSize:13}}>
-                      {ACTION_ICONS[l.action]||'•'} {l.action}
+                      {ACTION_ICONS[l.action]||'•'} {ACTION_LABEL[l.action]||l.action}
                     </span>
                   </td>
                   <td style={{fontSize:12,color:'var(--text2)'}}>{l.entity||'—'}</td>
@@ -467,7 +469,7 @@ function TabLog() {
       </div>
 
       {/* SQL per creare la tabella se non esiste */}
-      {logs.length===0&&!loading&&(
+      {(errore==='manca' || logs.length===0) && !loading && (
         <div style={{marginTop:16,padding:'12px 16px',background:'var(--bg)',border:'1px solid var(--border)',borderRadius:8,fontSize:12,color:'var(--text3)'}}>
           <strong>Per attivare il log attività</strong>, esegui in Supabase SQL Editor:
           <pre style={{marginTop:8,fontSize:11,overflowX:'auto',color:'var(--text2)'}}>
@@ -481,8 +483,14 @@ function TabLog() {
   created_at TIMESTAMPTZ DEFAULT now()
 );
 ALTER TABLE activity_log ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Admin only" ON activity_log
-  FOR ALL USING (
+-- Ogni utente registra solo le proprie azioni; solo gli amministratori le leggono
+DROP POLICY IF EXISTS "Admin only" ON activity_log;
+DROP POLICY IF EXISTS "log_insert_own" ON activity_log;
+DROP POLICY IF EXISTS "log_select_admin" ON activity_log;
+CREATE POLICY "log_insert_own" ON activity_log
+  FOR INSERT TO authenticated WITH CHECK (user_id = auth.uid());
+CREATE POLICY "log_select_admin" ON activity_log
+  FOR SELECT TO authenticated USING (
     EXISTS (SELECT 1 FROM profiles WHERE id = auth.uid() AND is_admin = true)
   );`}
           </pre>

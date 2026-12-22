@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { supabase } from '../lib/supabase'
 import { useBozze } from './useBozze'
 import { normProc } from '../lib/tipo'
+import { logAttivita, azioneDaMessaggio } from '../lib/log'
 
 export const useStore = create((set, get) => ({
   // Auth
@@ -26,6 +27,10 @@ export const useStore = create((set, get) => ({
   notify: (msg, type = 'ok', duration = 3000) => {
     const id = Date.now()
     set(s => ({ toasts: [...s.toasts, { id, msg, type }] }))
+    // Ogni operazione andata a buon fine finisce anche nel registro attività
+    const azione = type === 'ok' && azioneDaMessaggio(msg)
+    if (azione && !/password/i.test(msg)) logAttivita(azione, get().currentProc?.nome || null, msg, get().currentProc?.id)
+    if (type === 'err') logAttivita('error', get().currentProc?.nome || null, msg, get().currentProc?.id)
     setTimeout(() => {
       set(s => ({ toasts: s.toasts.filter(t => t.id !== id) }))
     }, duration)
@@ -39,6 +44,7 @@ export const useStore = create((set, get) => ({
   },
 
   signOut: async () => {
+    await logAttivita('logout')
     await supabase.auth.signOut()
     useBozze.getState().svuota()
     set({ user: null, profile: null, currentProc: null })

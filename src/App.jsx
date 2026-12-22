@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { logAttivita } from './lib/log'
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom'
 import { supabase } from './lib/supabase'
 import { useStore } from './store/useStore'
@@ -154,7 +155,7 @@ export default function App() {
         fetchProfile(session.user.id)
         // Supabase emette SIGNED_IN anche quando si torna sulla scheda del browser:
         // si va alla Dashboard solo se si arriva davvero dalla pagina di login
-        if (window.location.pathname.replace(/\/$/, '').endsWith('/login')) navigate('/')
+        if (window.location.pathname.replace(/\/$/, '').endsWith('/login')) { logAttivita('login'); navigate('/') }
       } else if (event === 'SIGNED_OUT') {
         setUser(null)
         setProfile(null)
