@@ -73,9 +73,21 @@ export function getGenereTermini(cf) {
   }
 }
 
+// Riconosce un nome proprio femminile (es. "Avv. Elena Ceserani") quando manca il CF e il titolo è neutro (Avv., Rag., Geom.)
+const NOMI_M_IN_A = ['andrea','luca','nicola','mattia','elia','battista','gianluca','enea','tobia','zaccaria','geremia','isaia','giona','sasha','evangelista']
+const NOMI_F = ['beatrice','alice','adele','irene','agnese','rachele','ester','simone','chiara','noemi','ines','iris','miriam','ruth','carmen','nives','matilde','clotilde','benedetta','lucrezia','ludovica','gabriella','federica']
+function nomeFemminile(s) {
+  const parole = String(s || '').replace(/[.,]/g, ' ').split(/\s+/).filter(Boolean)
+    .filter(p => !/^(dott|dottssa|dottor|avv|avvocato|rag|ragioniere|geom|ing|arch|prof|sig|sigra|occ|studio|the)$/i.test(p))
+  const nome = (parole[0] || '').toLowerCase()
+  if (!nome || nome.length < 3) return false
+  if (NOMI_F.includes(nome)) return true
+  return nome.endsWith('a') && !NOMI_M_IN_A.includes(nome)
+}
+
 /** Termini accordati al professionista della procedura: dal CF se c'è, altrimenti dal titolo (Dott.ssa) */
 export function terminiProc(proc) {
   const cf = proc.cf_curatore || ''
-  const F = cf ? getCFGenere(cf) === 'F' : /ssa\b/i.test(proc.curatore || '')
+  const F = cf ? getCFGenere(cf) === 'F' : (/ssa\b/i.test(proc.curatore || '') || nomeFemminile(proc.curatore))
   return getGenereTermini(F ? 'AAABBB85P65A123K' : 'AAABBB85L01A123K')
 }

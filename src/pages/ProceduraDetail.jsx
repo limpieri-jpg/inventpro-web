@@ -116,9 +116,10 @@ function TabAnagrafica({ proc, onEdit, isAdmin }) {
   const [exportingFoto, setExportingFoto] = useState(false)
   const [fotoProgress, setFotoProgress] = useState('')
 
+  const qualProf = terminiProc(proc).qualita(proc.tipo || '')
   const fields = [
     ['Tipo procedura', proc.tipo], ['N. R.G.', proc.num && proc.anno ? proc.num+'/'+proc.anno : proc.num],
-    ['Tribunale', proc.tribunale], ['Giudice Delegato', proc.giudice], ['Curatore', proc.curatore],
+    ['Tribunale', proc.tribunale], ['Giudice Delegato', proc.giudice], [qualProf, proc.curatore],
     ['Commissionario', proc.commissionario], ['Data apertura', fmtDate(proc.data_apertura)],
     ['N. sentenza', proc.sentenza_num], ['Codice Fiscale', proc.cf], ['P.IVA', proc.piva], ['Stato', proc.status],
     ['PEC', proc.pec],
@@ -235,7 +236,7 @@ function TabAnagrafica({ proc, onEdit, isAdmin }) {
         <div className="detail-grid">
           {fields.map(([label, value]) => (
             <div key={label} className="detail-row"
-              style={label === 'PEC' || label === 'Curatore' || label === 'Commissionario' ? {gridColumn:'1 / -1'} : {}}>
+              style={label === 'PEC' || label === qualProf || label === 'Commissionario' ? {gridColumn:'1 / -1'} : {}}>
               <div className="detail-label">{label}</div>
               <div className="detail-value" style={{wordBreak:'break-word'}}>{value || '—'}</div>
             </div>
@@ -750,7 +751,7 @@ function WizardMandato({ tipo, proc, onClose }) {
     <div style={{ padding: '8px 0' }}>
       <div style={{ background: 'var(--bg2)', borderRadius: 8, padding: '12px 16px', marginBottom: 20, fontSize: 13 }}>
         <div style={{ fontWeight: 600, marginBottom: 8, color: 'var(--text2)', fontSize: 11, textTransform: 'uppercase' }}>Auto-popolato da InventPro</div>
-        {[['Procedura', proc.nome], ['Tipo', proc.tipo], ['N. R.G.', (proc.num||'')+(proc.anno?'/'+proc.anno:'')], ['Tribunale', proc.tribunale], ['Curatore', proc.curatore], ['PEC', proc.pec]].map(([l, v]) => (
+        {[['Procedura', proc.nome], ['Tipo', proc.tipo], ['N. R.G.', (proc.num||'')+(proc.anno?'/'+proc.anno:'')], ['Tribunale', proc.tribunale], [terminiProc(proc).qualita(proc.tipo || ''), proc.curatore], ['PEC', proc.pec]].map(([l, v]) => (
           <div key={l} style={{ display: 'flex', gap: 12, marginBottom: 4 }}>
             <span style={{ color: 'var(--text3)', minWidth: 120 }}>{l}</span>
             <span style={{ fontWeight: 500 }}>{v || '—'}</span>
