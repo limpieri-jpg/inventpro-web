@@ -40,26 +40,60 @@ export default function Impostazioni() {
   const readConti = () => { try { return JSON.parse(localStorage.getItem('ip_conti_commissionario') || '[]') } catch { return [] } }
   const [contiCommiss, setContiCommiss] = useState(readConti)
 
-  // Ricarica dal localStorage ogni volta che si apre il tab studio
+  // I conti sono salvati nel database (tabella settings), così valgono su ogni computer;
+  // il localStorage resta come copia locale e come fonte per i conti inseriti prima di questa modifica
+  const [contiSalvati, setContiSalvati] = useState(true)
   useEffect(() => {
-    if (tab === 'studio') setContiCommiss(readConti())
+    if (tab !== 'studio') return
+    setContiCommiss(readConti())
+    ;(async () => {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return
+      const { data } = await supabase.from('settings').select('conti_commissionario').eq('owner_id', user.id).maybeSingle()
+      const db = Array.isArray(data?.conti_commissionario) ? data.conti_commissionario : []
+      if (db.length) {
+        setContiCommiss(db)
+        try { localStorage.setItem('ip_conti_commissionario', JSON.stringify(db)) } catch {}
+        setContiSalvati(true)
+      } else if (readConti().length) {
+        setContiSalvati(false)   // conti solo nel browser: vanno salvati nel database
+      }
+    })()
   }, [tab])
 
   // Helper: aggiorna stato E salva subito in localStorage (autoSave)
   const setContiAndSave = (nuovi) => {
     setContiCommiss(nuovi)
+    setContiSalvati(false)
     try { localStorage.setItem('ip_conti_commissionario', JSON.stringify(nuovi)) } catch {}
   }
 
-  const addConto = () => setContiAndSave([...contiCommiss, { iban: '', banca: '', intestazione: '' }])
+  const addConto = () => setContiAndSave([...contiCommiss, { iban: '', banca: '', intestazione: '', uso: '' }])
   const removeConto = (i) => setContiAndSave(contiCommiss.filter((_, j) => j !== i))
   const updateConto = (i, field, val) => setContiAndSave(contiCommiss.map((c, j) => j === i ? { ...c, [field]: val } : c))
 
-  const salvaConti = () => {
+  const salvaConti = async () => {
     try {
       localStorage.setItem('ip_conti_commissionario', JSON.stringify(contiCommiss))
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) throw new Error('sessione scaduta, rientra nell\'app')
+      const cau = contiCommiss.find(c => c.uso === 'cauzioni' && c.iban)
+      const dir = contiCommiss.find(c => c.uso === 'diritti' && c.iban)
+      const valori = {
+        conti_commissionario: contiCommiss,
+        iban_cauzione: cau?.iban || null, banca_cauzione: cau?.banca || null,
+        iban_diritti: dir?.iban || null, banca_diritti: dir?.banca || null,
+        updated_at: new Date().toISOString(),
+      }
+      const { data: riga, error: e1 } = await supabase.from('settings').select('id').eq('owner_id', user.id).maybeSingle()
+      if (e1) throw e1
+      const { error } = riga
+        ? await supabase.from('settings').update(valori).eq('id', riga.id)
+        : await supabase.from('settings').insert({ owner_id: user.id, ...valori })
+      if (error) throw error
+      setContiSalvati(true)
       notify('Conti commissionario salvati', 'ok')
-    } catch(e) { notify('Errore: ' + e.message, 'err') }
+    } catch(e) { notify('Errore nel salvataggio dei conti: ' + e.message, 'err') }
   }
 
 
@@ -308,11 +342,28 @@ export default function Impostazioni() {
                           <div className="form-group">
                             <label className="form-label">Intestazione</label>
                             <input className="form-input" value={cc.intestazione} onChange={e=>updateConto(i,'intestazione',e.target.value)}
-                              placeholder="Es. Mario Rossi — Liquidazione X"/>
+                              placeholder="Es. Pro.Ges.S. S.r.l."/>
+                          </div>
+                          <div className="form-col-full form-group">
+                            <label className="form-label">Conto proposto negli avvisi di vendita per</label>
+                            <select className="form-input" value={cc.uso||''} onChange={e=>{
+                              const uso = e.target.value
+                              // un solo conto predefinito per ciascun uso
+                              setContiAndSave(contiCommiss.map((c, j) => j === i ? { ...c, uso } : (uso && c.uso === uso ? { ...c, uso: '' } : c)))
+                            }}>
+                              <option value="">— Nessun uso predefinito (scelta manuale nell'avviso) —</option>
+                              <option value="cauzioni">Cauzioni (anche per i saldi prezzo, se li incassa il commissionario)</option>
+                              <option value="diritti">Diritti d'asta</option>
+                            </select>
                           </div>
                         </div>
                       </div>
                     ))}
+                  </div>
+                )}
+                {!contiSalvati && (
+                  <div style={{fontSize:12,color:'var(--accent-y, #d29922)',marginTop:12}}>
+                    ⚠ Modifiche non ancora salvate: premi <b>Salva conti commissionario</b> per renderle disponibili negli avvisi su ogni computer.
                   </div>
                 )}
                 <div style={{display:'flex',justifyContent:'flex-end',marginTop:16,gap:10}}>

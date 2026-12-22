@@ -139,8 +139,8 @@ async function genAvviso(proc, lotti, opts, logoB64) {
     prezzoBase, offertaMinima, abbattimento, rilancioMin, cauzione, dirittiAsta,
     termSaldo, ibanProcedura, intestazioneProcedura,
     saldoGestoreCommiss, ibanCommissionario, bancaCommissionario, intestCommissionario,
-    ibanCauzione: _ibanCau, bancaCauzione: _bancaCau,
-    ibanDiritti: _ibanDir, bancaDiritti: _bancaDir,
+    ibanCauzione: _ibanCau, bancaCauzione: _bancaCau, intestCauzione: _intCau,
+    ibanDiritti: _ibanDir, bancaDiritti: _bancaDir, intestDiritti: _intDir,
     referente, noteFinali,
     offertaIrrevocabile, offertaIrrevData, offertaIrrevImporto, testoOfferta } = opts
 
@@ -167,6 +167,9 @@ async function genAvviso(proc, lotti, opts, logoB64) {
   const IBAN_DIR  = _ibanDir  || 'IT63 J031 0422 9030 0000 0820 981'
   const BANCA_PGS = _bancaCau || 'Deutsche Bank \u2014 Filiale di Lecco, Agenzia di Castello'
   const BANCA_DIR = _bancaDir || BANCA_PGS
+  const BEN_CAU   = (_intCau || '').trim() || 'Pro.Ges.S. S.r.l.'
+  const BEN_DIR   = (_intDir || '').trim() || 'Pro.Ges.S. S.r.l.'
+  const BEN_SALDO = (intestCommissionario || '').trim() || proc.commissionario || BEN_CAU
 
   // Causale: il lotto se è uno solo, altrimenti il numero lo indica l'offerente
   const nLotto = lotti.length === 1 ? (lotti[0].etichetta || lotti[0].nome || lotti[0].desc || 'UNICO') : 'n. ____'
@@ -317,7 +320,7 @@ async function genAvviso(proc, lotti, opts, logoB64) {
       PSC([B('DEPOSITO CAUZIONALE')]),
       P([T('Il deposito cauzionale nella misura pari al '), B(cau + '%'), T(' del prezzo offerto, necessario per l\u2019iscrizione alla gara, dovr\u00e0 essere versato sul conto corrente del soggetto specializzato alla vendita:')]),
       BR(),
-      P(B('Pro.Ges.S. S.r.l.')),
+      P(B(BEN_CAU)),
       P([B('c/o ' + BANCA_PGS)]),
       P([B('IBAN:\u00a0 ' + IBAN_CAU)]),
       P([B('Causale: \u201c'), T(causale('cau')), B('\u201d')]),
@@ -345,7 +348,7 @@ async function genAvviso(proc, lotti, opts, logoB64) {
       BR(),
       P([T('La cauzione, nella misura del '), B(cau + '%'), T(' del prezzo offerto, dovr\u00e0 risultare accreditata almeno entro le ore '), B(oraTermine||'12:00'), T(' del giorno '), B(fmtD(termineOfferte||dataAsta)), T(' sul conto corrente:')]),
       BR(),
-      P(B('Beneficiario: Pro.Ges.S. S.r.l.')),
+      P(B('Beneficiario: ' + BEN_CAU)),
       P([B('Banca: ' + BANCA_PGS)]),
       P([B('IBAN: ' + IBAN_CAU)]),
       P([B('Causale: \u201c'), T(causale('cau')), B('\u201d')]),
@@ -374,7 +377,7 @@ async function genAvviso(proc, lotti, opts, logoB64) {
       P([T("L'offerta dovr\u00e0 essere inviata con le modalit\u00e0 previste dall'art. 12 del DM 32/2015 e trasmessa all'indirizzo PEC del Ministero della Giustizia "), B('offertapvp.dgsia@giustiziacert.it'), T('. Una volta trasmessa, non sar\u00e0 pi\u00f9 possibile modificare o cancellare l\u2019offerta.')]),
       P([T('La cauzione, nella misura del '), B(cau + '%'), T(" del prezzo offerto, dovr\u00e0 essere versata ai sensi dell'art. 12 DM 32/2015, mediante bonifico bancario, con accredito almeno entro le ore 12:00 del secondo giorno lavorativo antecedente l\u2019esperimento sul seguente conto corrente:")]),
       BR(),
-      P(B('Beneficiario: Pro.Ges.S. S.r.l.')),
+      P(B('Beneficiario: ' + BEN_CAU)),
       P([B('Banca beneficiario: ' + BANCA_PGS)]),
       P([B('IBAN: ' + IBAN_CAU)]),
       P([B('Causale: \u201c'), T(causale('cau')), B('\u201d')]),
@@ -418,19 +421,19 @@ async function genAvviso(proc, lotti, opts, logoB64) {
     BLT(T('La restituzione delle cauzioni ai soggetti non aggiudicatari verr\u00e0 effettuata dal Soggetto specializzato \u2013 Pro.Ges.S. \u2013 entro sette giorni lavorativi dal termine della gara.')),
     BLT([T('I diritti d\u2019asta pari al '), B(dir + '%'), T(' oltre IVA, calcolati sul prezzo di aggiudicazione, dovranno essere versati entro 15 giorni dall\u2019aggiudicazione definitiva su:')]),
     BR(),
-    P(B('Pro.Ges.S. S.r.l.')),
-    P([B('c/o ' + BANCA_PGS)]),
+    P(B(BEN_DIR)),
+    P([B('c/o ' + BANCA_DIR)]),
     P([B('IBAN:\u00a0 ' + IBAN_DIR)]),
     P([B('Causale: \u201c'), T(causale('dir')), B('\u201d')]),
     BR(),
-    BLT([T('Il saldo prezzo, dedotta la cauzione gi\u00e0 versata, dovr\u00e0 essere corrisposto entro '+saldo+' giorni dall\u2019aggiudicazione definitiva, a mezzo bonifico bancario sul conto corrente '), B(saldoGestoreCommiss ? ('del Commissionario intestato a ' + (proc.commissionario || 'Commissionario').toUpperCase()) : ('della procedura intestato a ' + (intestazioneProcedura || proc.nome || '').toUpperCase())), T(' \u2013 IBAN: '), B(saldoGestoreCommiss ? (ibanCommissionario || '______________________________') : (ibanProcedura || '______________________________')), T('.')]),
+    BLT([T('Il saldo prezzo, dedotta la cauzione gi\u00e0 versata, dovr\u00e0 essere corrisposto entro '+saldo+' giorni dall\u2019aggiudicazione definitiva, a mezzo bonifico bancario sul conto corrente '), B(saldoGestoreCommiss ? ('del Commissionario intestato a ' + BEN_SALDO.toUpperCase()) : ('della procedura intestato a ' + (intestazioneProcedura || proc.nome || '').toUpperCase())), T(' \u2013 IBAN: '), B(saldoGestoreCommiss ? (ibanCommissionario || '______________________________') : (ibanProcedura || '______________________________')), T('.')]),
     BLT(T("In caso di mancato versamento del saldo prezzo, l\u2019aggiudicatario sar\u00e0 dichiarato decaduto e la procedura incamerer\u00e0 la cauzione a titolo di penale, salvo il diritto al risarcimento del maggior danno.")),
   ] : [
     BR(),
     PSC([B('PAGAMENTO DEL SALDO PREZZO \u2013 ONERI FISCALI \u2013 DIRITTI D\u2019ASTA')]),
     P([T('Entro il termine di '), B(saldo + ' giorni'), T(' dalla data di aggiudicazione, oppure nel minor termine contenuto nell\u2019offerta irrevocabile (termine migliorativo), l\u2019aggiudicatario dovr\u00e0 provvedere al versamento integrale del saldo prezzo dovuto (oltre oneri di Legge ove dovuti), dedotta la cauzione gi\u00e0 versata, a mezzo bonifico bancario sul c/c '), B(saldoGestoreCommiss ? 'del Commissionario:' : 'intestato a:')]),
     BR(),
-    P([B('Beneficiario: '), T(saldoGestoreCommiss ? (proc.commissionario || 'Commissionario').toUpperCase() : (intestazioneProcedura || proc.nome || '').toUpperCase())]),
+    P([B('Beneficiario: '), T(saldoGestoreCommiss ? BEN_SALDO.toUpperCase() : (intestazioneProcedura || proc.nome || '').toUpperCase())]),
     P([B('Banca: '), T(saldoGestoreCommiss ? (bancaCommissionario || '______________________________') : ((proc.conti_cc||[]).find(c => c.iban === ibanProcedura)?.banca || '______________________________'))]),
     P([B('IBAN: '), T(saldoGestoreCommiss ? (ibanCommissionario || '______________________________') : (ibanProcedura || '______________________________'))]),
     P([B('Causale: \u201c'), T(causale('saldo')), B('\u201d')]),
@@ -439,7 +442,7 @@ async function genAvviso(proc, lotti, opts, logoB64) {
     BR(),
     P([T('Entro 30 giorni dalla data di aggiudicazione, l\u2019aggiudicatario dovr\u00e0 versare i diritti d\u2019asta dovuti a Pro.Ges.S. S.r.l., nella misura del '), B(dir + '%'), T(' calcolato sul prezzo di aggiudicazione, oltre IVA al 22%, a mezzo bonifico a:')]),
     BR(),
-    P(B('Beneficiario: Pro.Ges.S. S.r.l.')),
+    P(B('Beneficiario: ' + BEN_DIR)),
     P([B('Banca beneficiario: ' + BANCA_DIR)]),
     P([B('IBAN: ' + IBAN_DIR)]),
     P([B('Causale: \u201c'), T(causale('dir')), B('\u201d')]),
@@ -613,6 +616,41 @@ const mkTestoOfferta = (data, importo) => {
 const TESTO_OFFERTA_DEFAULT = mkTestoOfferta('', '')
 
 // ─── Wizard ───────────────────────────────────────────────────────────────────
+// Selettore di un conto del commissionario (da Impostazioni), con inserimento manuale
+function ContoSel({ label, conti, iban, banca, onPick }) {
+  const [man, setMan] = useState(false)
+  const inLista = conti.some(c => c.iban === iban)
+  const manuale = man || (iban && !inLista)
+  return (
+    <div className="form-group form-col-full">
+      <label className="form-label">{label}</label>
+      {conti.length > 0 && (
+        <select className="form-input" value={manuale ? '__manual' : (iban || '')}
+          onChange={e=>{ const v = e.target.value; setMan(v === '__manual'); if (v !== '__manual') onPick(conti.find(c => c.iban === v) || { iban: '' }) }}>
+          <option value="">— Seleziona conto —</option>
+          {conti.map((cc,i)=>(
+            <option key={i} value={cc.iban}>
+              {cc.iban}{cc.banca ? ' — '+cc.banca : ''}{cc.intestazione ? ' ('+cc.intestazione+')' : ''}{cc.uso==='cauzioni' ? ' · conto cauzioni' : cc.uso==='diritti' ? ' · conto diritti' : ''}
+            </option>
+          ))}
+          <option value="__manual">✏️ Inserisci manualmente…</option>
+        </select>
+      )}
+      {(manuale || conti.length === 0) && (
+        <div style={{display:'flex',gap:6,marginTop:conti.length ? 6 : 0}}>
+          <input className="form-input" value={iban} style={{fontFamily:'monospace',flex:2}} placeholder="IBAN"
+            onChange={e=>onPick({ iban: e.target.value, banca })} />
+          <input className="form-input" value={banca} style={{flex:1}} placeholder="Banca"
+            onChange={e=>onPick({ iban, banca: e.target.value })} />
+        </div>
+      )}
+      <div style={{fontSize:11,color:'var(--text3)',marginTop:4}}>
+        {conti.length ? 'I conti si gestiscono in Impostazioni → Studio / Logo.' : '💡 Inserisci i conti in Impostazioni → Studio / Logo per sceglierli da un elenco.'}
+      </div>
+    </div>
+  )
+}
+
 function Inp({ label, val, set, placeholder='', type='text', full=false }) {
   return (
     <div className={full ? 'form-col-full form-group' : 'form-group'}>
@@ -677,10 +715,19 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
   const [bancaCommissionario, setBancaCommissionario]       = useState(savedState.bancaCommissionario || '')
   const [intestCommissionario, setIntestCommissionario]     = useState(savedState.intestCommissionario || '')
   const [contiCommiss, setContiCommiss]         = useState(() => { try { return JSON.parse(localStorage.getItem('ip_conti_commissionario') || '[]') } catch { return [] } })
-  const [ibanCauzione, setIbanCauzione]         = useState('')
-  const [bancaCauzione, setBancaCauzione]     = useState('')
-  const [ibanDiritti, setIbanDiritti]         = useState('')
-  const [bancaDiritti, setBancaDiritti]       = useState('')
+  const [ibanCauzione, setIbanCauzione]         = useState(savedState.ibanCauzione || '')
+  const [bancaCauzione, setBancaCauzione]     = useState(savedState.bancaCauzione || '')
+  const [intestCauzione, setIntestCauzione]   = useState(savedState.intestCauzione || '')
+  const [ibanDiritti, setIbanDiritti]         = useState(savedState.ibanDiritti || '')
+  const [bancaDiritti, setBancaDiritti]       = useState(savedState.bancaDiritti || '')
+  const [intestDiritti, setIntestDiritti]     = useState(savedState.intestDiritti || '')
+  // Sceglie un conto (cauzioni / diritti / saldo commissionario) e lo ricorda nella bozza
+  const scegliConto = (tipo, cc) => {
+    const c = cc || { iban:'', banca:'', intestazione:'' }
+    if (tipo === 'cau')   { setIbanCauzione(c.iban); setBancaCauzione(c.banca||''); setIntestCauzione(c.intestazione||''); save('ibanCauzione',c.iban); save('bancaCauzione',c.banca||''); save('intestCauzione',c.intestazione||'') }
+    if (tipo === 'dir')   { setIbanDiritti(c.iban);  setBancaDiritti(c.banca||'');  setIntestDiritti(c.intestazione||'');  save('ibanDiritti',c.iban);  save('bancaDiritti',c.banca||'');  save('intestDiritti',c.intestazione||'') }
+    if (tipo === 'saldo') { setIbanCommissionario(c.iban); setBancaCommissionario(c.banca||''); setIntestCommissionario(c.intestazione||''); save('ibanCommissionario',c.iban); save('bancaCommissionario',c.banca||''); save('intestCommissionario',c.intestazione||'') }
+  }
   const [manProc, setManProc]                 = useState(false)
   const [manComm, setManComm]                 = useState(false)
   const [referente, setReferente]             = useState('Pro.Ges.S. Srl \u2014 procedure@progess-italia.it')
@@ -728,7 +775,8 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
         durataRilancio, termineOfferte, prezzoBase, offertaMinima, rilancioMin, abbattimento,
         saldoGestoreCommiss, ibanCommissionario,
         cauzione, dirittiAsta, termSaldo, ibanProcedura, intestazioneProcedura,
-        ibanCauzione, bancaCauzione, ibanDiritti, bancaDiritti,
+        ibanCauzione, bancaCauzione, intestCauzione, ibanDiritti, bancaDiritti, intestDiritti,
+        bancaCommissionario, intestCommissionario,
         referente, noteFinali, offertaIrrevocabile, offertaIrrevGg, offertaIrrevMm,
         offertaIrrevAa, offertaIrrevImporto, testoOfferta,
         lotti, lottiDbSel, lottiMode
@@ -738,26 +786,32 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
       durataRilancio, termineOfferte, prezzoBase, offertaMinima, rilancioMin, abbattimento,
       cauzione, dirittiAsta, termSaldo, ibanProcedura, intestazioneProcedura,
       saldoGestoreCommiss, ibanCommissionario, referente, noteFinali,
+      ibanCauzione, bancaCauzione, intestCauzione, ibanDiritti, bancaDiritti, intestDiritti,
+      bancaCommissionario, intestCommissionario,
       offertaIrrevocabile, offertaIrrevGg, offertaIrrevMm, offertaIrrevAa,
       offertaIrrevImporto, testoOfferta, lotti, lottiDbSel, lottiMode])
 
   // Carica IBAN da settings e testo AVVISA dal DB all'apertura
   useEffect(() => {
     const load = async () => {
-      // IBAN da settings
-      const { data: s } = await supabase.from('settings').select('iban_cauzione,banca_cauzione,iban_diritti,banca_diritti').maybeSingle()
-      // contiCommiss già caricati da localStorage nello useState iniziale
-      if (s) {
-        setIbanCauzione(s.iban_cauzione || 'IT63 Y031 0422 9030 0000 0400 014')
-        setBancaCauzione(s.banca_cauzione || 'Deutsche Bank \u2014 Filiale di Lecco, Agenzia di Castello')
-        setIbanDiritti(s.iban_diritti || 'IT63 J031 0422 9030 0000 0820 981')
-        setBancaDiritti(s.banca_diritti || 'Deutsche Bank \u2014 Filiale di Lecco, Agenzia di Castello')
-      } else {
-        setIbanCauzione('IT63 Y031 0422 9030 0000 0400 014')
-        setBancaCauzione('Deutsche Bank \u2014 Filiale di Lecco, Agenzia di Castello')
-        setIbanDiritti('IT63 J031 0422 9030 0000 0820 981')
-        setBancaDiritti('Deutsche Bank \u2014 Filiale di Lecco, Agenzia di Castello')
+      // Conti commissionario dal database (Impostazioni): i propri, altrimenti quelli condivisi dall'amministratore
+      const { data: { user } } = await supabase.auth.getUser()
+      const { data: righe } = await supabase.from('settings').select('owner_id,conti_commissionario,iban_cauzione,banca_cauzione,iban_diritti,banca_diritti')
+      const piene = (righe||[]).filter(r => Array.isArray(r.conti_commissionario) && r.conti_commissionario.some(c => c.iban))
+      const s = piene.find(r => r.owner_id === user?.id) || piene[0] || (righe||[]).find(r => r.owner_id === user?.id) || null
+      let conti = contiCommiss
+      if (s && Array.isArray(s.conti_commissionario) && s.conti_commissionario.some(c => c.iban)) {
+        conti = s.conti_commissionario.filter(c => c.iban)
+        setContiCommiss(conti)
       }
+      // Conti predefiniti: quello indicato in Impostazioni per l'uso, poi i vecchi campi, poi i conti storici
+      const DB_BANCA = 'Deutsche Bank \u2014 Filiale di Lecco, Agenzia di Castello'
+      const defCau = conti.find(c => c.uso === 'cauzioni') || (s?.iban_cauzione ? { iban: s.iban_cauzione, banca: s.banca_cauzione } : { iban: 'IT63 Y031 0422 9030 0000 0400 014', banca: DB_BANCA })
+      const defDir = conti.find(c => c.uso === 'diritti')  || (s?.iban_diritti  ? { iban: s.iban_diritti,  banca: s.banca_diritti  } : { iban: 'IT63 J031 0422 9030 0000 0820 981', banca: DB_BANCA })
+      // Solo se l'avviso non ha già un conto scelto
+      if (!ibanCauzione) scegliConto('cau', { banca: DB_BANCA, ...defCau })
+      if (!ibanDiritti)  scegliConto('dir', { banca: DB_BANCA, ...defDir })
+      if (!ibanCommissionario) scegliConto('saldo', { banca: DB_BANCA, ...defCau })
       const { data: av } = initialAvvisoId
         ? await supabase.from('avvisi').select('*').eq('id', initialAvvisoId).maybeSingle()
         : await supabase.from('avvisi').select('*').eq('proc_id', proc.id).order('updated_at', { ascending: false }).limit(1).maybeSingle()
@@ -800,6 +854,9 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
         setTermineOfferte(lm?.[0]?._termineOfferte || '')
         setOraOfferte(lm?.[0]?._oraOfferte || '12:00')
         if (lm?.[0]?._oraTermine) setOraTermine(lm[0]._oraTermine)
+        // Conti scelti per questo avviso (salvati anch'essi dentro lotti_manual)
+        if (lm?.[0]?._ibanCau) scegliConto('cau', { iban: lm[0]._ibanCau, banca: lm[0]._bancaCau, intestazione: lm[0]._intCau })
+        if (lm?.[0]?._ibanDir) scegliConto('dir', { iban: lm[0]._ibanDir, banca: lm[0]._bancaDir, intestazione: lm[0]._intDir })
         if (lm) setLotti(lm)
         if (av.lotti_ids?.length)     { setLottiDbSel(av.lotti_ids); setLottiMode('db') }
         setAvvisoId(av.id)
@@ -923,7 +980,7 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
         offerta_irrev_data: nn(offertaIrrevData),
         offerta_irrev_importo: nn(offertaIrrevImporto),
         testo_avvisa: nn(testoOfferta),
-        lotti_manual: JSON.stringify(lotti.map((l, i) => i === 0 ? { ...l, _termineOfferte: termineOfferte, _oraOfferte: oraOfferte, _oraTermine: oraTermine } : l)), lotti_ids: lottiDbSel,
+        lotti_manual: JSON.stringify(lotti.map((l, i) => i === 0 ? { ...l, _termineOfferte: termineOfferte, _oraOfferte: oraOfferte, _oraTermine: oraTermine, _ibanCau: ibanCauzione, _bancaCau: bancaCauzione, _intCau: intestCauzione, _ibanDir: ibanDiritti, _bancaDir: bancaDiritti, _intDir: intestDiritti } : l)), lotti_ids: lottiDbSel,
         status: 'bozza',
       }
       let res
@@ -953,7 +1010,7 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
         prezzoBase, offertaMinima, abbattimento, rilancioMin, cauzione, dirittiAsta,
         termSaldo, ibanProcedura, intestazioneProcedura,
         saldoGestoreCommiss, ibanCommissionario, bancaCommissionario, intestCommissionario,
-        ibanCauzione, bancaCauzione, ibanDiritti, bancaDiritti,
+        ibanCauzione, bancaCauzione, intestCauzione, ibanDiritti, bancaDiritti, intestDiritti,
         referente, noteFinali,
         offertaIrrevocabile, offertaIrrevData, offertaIrrevImporto, testoOfferta,
       }, logo)
@@ -1153,12 +1210,17 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
             <Inp label="Deposito cauzionale (%)" val={cauzione} set={(v)=>{setCauzione(v);save('cauzione',v)}} placeholder="10" />
             <Inp label="Diritti d'asta (%)" val={dirittiAsta} set={(v)=>{setDirittiAsta(v);save('dirittiAsta',v)}} placeholder="2" />
             <Inp label="Termine saldo prezzo (giorni)" val={termSaldo} set={setTermSaldo} placeholder="120 (PVP) / 30 (AsteMagazine)" />
+            {/* Conti del commissionario per cauzioni e diritti d'asta */}
+            <ContoSel label="Conto per le cauzioni" conti={contiCommiss} iban={ibanCauzione} banca={bancaCauzione}
+              onPick={cc=>scegliConto('cau', cc)} />
+            <ContoSel label="Conto per i diritti d'asta" conti={contiCommiss} iban={ibanDiritti} banca={bancaDiritti}
+              onPick={cc=>scegliConto('dir', cc)} />
             {/* Toggle commissionario saldo */}
             <div className="form-group form-col-full" style={{display:'flex',alignItems:'center',gap:12,padding:'4px 0'}}>
               <label style={{display:'flex',alignItems:'center',gap:8,cursor:'pointer',fontSize:13}}>
                 <input type="checkbox" checked={saldoGestoreCommiss} onChange={e=>{setSaldoGestoreCommiss(e.target.checked);save('saldoGestoreCommiss',e.target.checked)}}
                   style={{width:16,height:16,cursor:'pointer'}}/>
-                <span>Saldo gestito dal Commissionario</span>
+                <span>Saldo gestito dal Commissionario <span style={{color:'var(--text3)'}}>(il saldo prezzo si versa sul conto del commissionario, che lo gira poi alla procedura)</span></span>
               </label>
             </div>
             {!saldoGestoreCommiss && (
@@ -1207,14 +1269,12 @@ function WizardAvviso({ proc, onClose, notify, initialAvvisoId = null }) {
                         setManComm(e.target.value === '__manual')
                         const val = e.target.value === '__manual' ? '' : e.target.value
                         const cc = contiCommiss.find(x=>x.iban===val)
-                        setIbanCommissionario(val); save('ibanCommissionario', val)
-                        setBancaCommissionario(cc?.banca||''); save('bancaCommissionario', cc?.banca||'')
-                        setIntestCommissionario(cc?.intestazione||''); save('intestCommissionario', cc?.intestazione||'')
+                        scegliConto('saldo', cc || { iban: val })
                       }}>
                       <option value="">— Seleziona IBAN commissionario —</option>
                       {contiCommiss.map((cc,i)=>(
                         <option key={i} value={cc.iban}>
-                          {cc.iban}{cc.banca ? ' — '+cc.banca : ''}{cc.intestazione ? ' ('+cc.intestazione+')' : ''}
+                          {cc.iban}{cc.banca ? ' — '+cc.banca : ''}{cc.intestazione ? ' ('+cc.intestazione+')' : ''}{cc.uso==='cauzioni' ? ' · conto cauzioni' : cc.uso==='diritti' ? ' · conto diritti' : ''}
                         </option>
                       ))}
                       <option value="__manual">✏️ Inserisci manualmente…</option>
