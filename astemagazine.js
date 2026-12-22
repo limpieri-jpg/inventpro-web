@@ -191,6 +191,7 @@
     const procedure = await leggiProcedure(rif)
     if (!procedure.length) throw new Error('elenco procedure non leggibile')
     const stati = []; for (const l of lotti) stati.push(await stato(l.codice, l.esperimento))
+    invia({ tipo: 'ip-amag-assenti', ids: lotti.filter((l, i) => !stati[i].doppia).map(l => l.id) })
     const dp = lotti[0]?.proc || { nome: '', soggetto: '', numero: '', tribunale: '', giudice: '', curatore: '' }
 
     c.replaceChildren()
