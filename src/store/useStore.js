@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase'
 import { useBozze } from './useBozze'
 import { normProc } from '../lib/tipo'
 import { logAttivita, azioneDaMessaggio } from '../lib/log'
+import { firmaFoto, urlFirmato } from '../lib/foto'
 
 export const useStore = create((set, get) => ({
   // Auth
@@ -154,7 +155,7 @@ export const useStore = create((set, get) => ({
 
     const { data, error } = await q
     if (error) throw error
-    return data || []
+    return firmaFoto(data || [])
   },
 
   // ── Lotti ─────────────────────────────────────

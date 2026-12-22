@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase'
 import { callAI } from '../lib/ai'
 import { useBozze, chiaveBozza } from '../store/useBozze'
 import { Plus, Trash2, Edit, Package, ChevronDown, ChevronUp, Sparkles } from 'lucide-react'
+import { firmaFoto, urlFirmato } from '../lib/foto'
 
 function fmtEur(n) {
   if (n === null || n === undefined || n === '') return '\u2014'
@@ -321,7 +322,7 @@ export default function Lotti() {
     setLoading(true)
     const [{ data: lottiData }, { data: artsData }] = await Promise.all([
       supabase.from('lotti').select('*, lotti_articoli(articolo_id)').eq('proc_id', currentProc.id).order('numero'),
-      supabase.from('v_articoli_con_foto').select('*').eq('proc_id', currentProc.id).order('sort_order')
+      supabase.from('v_articoli_con_foto').select('*').eq('proc_id', currentProc.id).order('sort_order').then(async r => ({ ...r, data: await firmaFoto(r.data || []) }))
     ])
     // Mappa articolo_ids su ogni lotto
     const lottiMapped = (lottiData || []).map(l => ({

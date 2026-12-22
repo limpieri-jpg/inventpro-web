@@ -7,6 +7,7 @@ import { supabase } from '../lib/supabase'
 import { callAI } from '../lib/ai'
 import { Plus, Search, X, Trash2, Camera, FileDown, Sparkles, AlertTriangle } from 'lucide-react'
 import * as XLSX from 'xlsx'
+import { firmaFoto, urlFirmato } from '../lib/foto'
 
 function fmtEur(n) { return n ? '€ ' + Number(n).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—' }
 
@@ -63,7 +64,7 @@ function ArticoloForm({ articolo, procId, onSave, onAnnulla }) {
     const id = articolo?.id
     if (!id) return
     supabase.from('foto').select('*').eq('articolo_id', id).order('created_at', { ascending: true })
-      .then(({data}) => { if (data) agg(() => ({ photos: data })) })
+      .then(async ({data}) => { if (data) { const firmate = await firmaFoto(data); agg(() => ({ photos: firmate })) } })
   }, [articolo?.id])
 
   // Upload foto — funziona anche prima del salvataggio (usa artId temporaneo)
@@ -85,9 +86,9 @@ function ArticoloForm({ articolo, procId, onSave, onAnnulla }) {
             articolo_id: articolo.id, proc_id: procId,
             storage_path: path, url: publicUrl, sort_order: photos.length + newPhotos.length
           }).select().single()
-          if (data) newPhotos.push(data)
+          if (data) newPhotos.push({ ...data, url: await urlFirmato(path) })
         } else {
-          newPhotos.push({ id: path, url: publicUrl, storage_path: path, _temp: true })
+          newPhotos.push({ id: path, url: await urlFirmato(path), storage_path: path, _temp: true })
         }
       }
       setPhotos(p => [...p, ...newPhotos])
@@ -648,7 +649,7 @@ export default function Inventario() {
       if (catFilter) q = q.eq('categoria', catFilter)
       const { data, error } = await q
       if (error) throw error
-      setArticoli(data || [])
+      setArticoli(await firmaFoto(data || []))
     } catch (e) { notify('Errore: ' + e.message, 'err') }
     finally { setLoading(false) }
   }, [currentProc, search, catFilter])
@@ -701,7 +702,8 @@ Rispondi SOLO con il codice, nessun altro testo.`
       if (error) throw error
       if (!tutti.length) { notify('Nessun articolo da esportare', 'warn'); return }
       // Carica tutte le foto per ogni articolo
-      const { data: tutteFoto } = await supabase.from('foto').select('articolo_id, url, sort_order').eq('proc_id', currentProc.id).order('sort_order')
+      const { data: tutteFoto0 } = await supabase.from('foto').select('articolo_id, url, sort_order').eq('proc_id', currentProc.id).order('sort_order')
+      const tutteFoto = await firmaFoto(tutteFoto0 || [])
       const fotoPerArticolo = {}
       for (const f of (tutteFoto || [])) {
         if (!fotoPerArticolo[f.articolo_id]) fotoPerArticolo[f.articolo_id] = []

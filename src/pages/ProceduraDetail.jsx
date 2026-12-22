@@ -8,6 +8,7 @@ import { normProc } from '../lib/tipo'
 import { terminiProc } from '../lib/genere'
 import { ArrowLeft, Edit, MapPin, Package, Layers, FileText, Plus, Trash2, Download, Archive, Image } from 'lucide-react'
 import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, AlignmentType, BorderStyle, WidthType, ShadingType, LevelFormat, ImageRun, Header, Footer } from 'docx'
+import { firmaFoto, urlFirmato } from '../lib/foto'
 
 function fmtDate(d) { if (!d) return '—'; return new Date(d).toLocaleDateString('it-IT') }
 function fmtEur(n) {
@@ -187,7 +188,7 @@ function TabAnagrafica({ proc, onEdit, isAdmin }) {
         .eq('proc_id', proc.id)
         .order('sort_order')
 
-      const tutte = (fotoRows || []).filter(f => f.url)
+      const tutte = (await firmaFoto(fotoRows || [])).filter(f => f.url)
 
       if (tutte.length === 0) { 
         notify('Nessuna foto trovata per questa procedura', 'warn')
@@ -1098,7 +1099,7 @@ function TabRelazioneStima({ proc }) {
   useEffect(() => {
     if (proc?.id) {
       supabase.from('v_articoli_con_foto').select('*').eq('proc_id', proc.id).order('sort_order')
-        .then(({ data }) => setArticoli(data || []))
+        .then(async ({ data }) => setArticoli(await firmaFoto(data || [])))
     }
   }, [proc?.id])
 
