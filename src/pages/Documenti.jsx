@@ -35,17 +35,68 @@ const TIPI_DOC = [
     { id: 'stato_proc',   label: 'Stato della procedura',         hint: 'Aggiorna sullo stato attuale: liquidazione, creditori, incassi.' },
     { id: 'prospettive',  label: 'Prospettive',                   hint: 'Indica le prospettive di realizzo e i prossimi passi.' },
   ]},
+  // ── Documenti costruiti sui dati di inventario, lotti e avvisi ───────
+  { id: 'verbale_inv', label: 'Verbale di inventario', art: 'Art. 195 CCII', icon: '🧾', verbale: true, tabella: 'beni', dettaglio: true, sezioni: [
+    { id: 'apertura',   label: 'Apertura delle operazioni', hint: 'Data, ora e luogo delle operazioni, persone presenti (debitore o legale rappresentante, stimatore, testimoni) e loro qualità. Scrivi prima nella casella i dati che l\'app non conosce.' },
+    { id: 'operazioni', label: 'Operazioni svolte', hint: 'Accesso ai locali, ricognizione e descrizione dei beni, rilievi fotografici, criteri di stima adottati e stato di conservazione generale.' },
+    { id: 'beni',       label: 'Riepilogo dei beni inventariati', hint: 'Quadro dei beni per categoria con numero di voci e valori di stima; l\'elenco analitico è allegato in tabella al verbale.' },
+    { id: 'custodia',   label: 'Custodia e dichiarazioni', hint: 'Custodia dei beni, eventuali beni di terzi o non rinvenuti, dichiarazioni dei presenti; chiusura delle operazioni con data e ora.' },
+  ]},
+  { id: 'istanza_vendita', label: 'Istanza di autorizzazione alla vendita', art: 'Artt. 213 e 216 CCII', icon: '⚖️', deposita: 'espone e chiede quanto segue.', tabella: 'lotti', sezioni: [
+    { id: 'premessa',  label: 'Premessa', hint: 'Apertura della procedura, inventario redatto, approvazione del programma di liquidazione e conformità della vendita al programma.' },
+    { id: 'lotti',     label: 'Beni e lotti posti in vendita', hint: 'Lotti formati con i beni compresi, valori di stima e prezzi base (elenco allegato in tabella).' },
+    { id: 'modalita',  label: 'Modalità della vendita', hint: 'Procedura competitiva telematica tramite soggetto specializzato (art. 216 CCII), modalità di gara, date, pubblicità sul Portale delle Vendite Pubbliche e sui siti, cauzione, rilanci, termine per il saldo e diritti d\'asta, usando i dati dell\'ultimo avviso.' },
+    { id: 'conclusioni', label: 'Conclusioni e richiesta', hint: 'Tanto premesso, chiede di essere autorizzato a procedere alla vendita dei lotti alle condizioni indicate, con elenco delle richieste.' },
+  ]},
+  { id: 'esito_vendita', label: 'Informativa sull\'esito della vendita', art: 'Art. 216 CCII', icon: '🔨', deposita: 'informa la S.V. Ill.ma di quanto segue.', tabella: 'lotti', sezioni: [
+    { id: 'premessa',  label: 'Premessa', hint: 'Autorizzazione ricevuta, avviso di vendita pubblicato, pubblicità eseguita e soggetto specializzato.' },
+    { id: 'esperimento', label: 'Esperimento di vendita', hint: 'Numero dell\'esperimento, modalità, data e ora della gara, offerte pervenute e partecipanti. ' + 'Scrivi prima nella casella i dati che l\'app non conosce (offerte, partecipanti).' },
+    { id: 'esiti',     label: 'Esiti per lotto', hint: 'Per ogni lotto: aggiudicato (aggiudicatario e prezzo) o deserto. Scrivi prima nella casella gli esiti dal report di gara, poi premi Genera.' },
+    { id: 'seguito',   label: 'Adempimenti successivi', hint: 'Saldo prezzo e termini, incasso delle cauzioni, restituzione ai non aggiudicatari, consegna dei beni e nuovi esperimenti per i lotti invenduti, con eventuale ribasso.' },
+  ]},
+  { id: 'supplemento_prog', label: 'Supplemento al programma di liquidazione', art: 'Art. 213 CCII', icon: '📝', deposita: 'deposita il presente supplemento al programma di liquidazione.', tabella: 'lotti', sezioni: [
+    { id: 'premessa',  label: 'Premessa', hint: 'Programma di liquidazione approvato e attività di liquidazione svolte fino ad oggi.' },
+    { id: 'variazioni', label: 'Fatti sopravvenuti e variazioni', hint: 'Motivi del supplemento (esperimenti deserti, nuovi beni, offerte, mutate condizioni di mercato) e modifiche a lotti, prezzi o modalità di vendita. Scrivi prima nella casella le variazioni da proporre.' },
+    { id: 'tempi',     label: 'Nuovo cronoprogramma', hint: 'Tempi aggiornati dei prossimi esperimenti e termine previsto della liquidazione, nel rispetto dei termini dell\'art. 213 CCII.' },
+  ]},
+  { id: 'rinuncia_beni', label: 'Istanza di rinuncia a liquidare beni', art: 'Art. 213, c. 2, CCII', icon: '🚫', deposita: 'espone e chiede quanto segue.', tabella: 'lotti', sezioni: [
+    { id: 'premessa',  label: 'Premessa', hint: 'Programma di liquidazione e tentativi di vendita esperiti (numero di esperimenti per lotto, ribassi applicati).' },
+    { id: 'beni',      label: 'Beni rimasti invenduti', hint: 'Lotti e beni invenduti con valore di stima e ultimo prezzo base. Indica nella casella quali lotti sono rimasti invenduti, se l\'app non lo sa.' },
+    { id: 'convenienza', label: 'Non convenienza della liquidazione', hint: 'Valutazione di manifesta non convenienza: costi di custodia, trasporto e vendita superiori al realizzo atteso, assenza di interesse del mercato.' },
+    { id: 'conclusioni', label: 'Conclusioni e richiesta', hint: 'Tanto premesso, chiede l\'autorizzazione a non acquisire all\'attivo o rinunciare a liquidare i beni indicati, con le conseguenze per la loro destinazione.' },
+  ]},
+  { id: 'verbale_consegna', label: 'Verbale di consegna beni all\'aggiudicatario', art: '', icon: '📦', verbale: true, firmaAltra: 'L\'aggiudicatario', tabella: 'lotti', sezioni: [
+    { id: 'apertura',  label: 'Apertura e intervenuti', hint: 'Data, ora e luogo della consegna; aggiudicatario (o suo delegato) e documento di identità; lotto aggiudicato e prezzo. Scrivi prima nella casella i dati dell\'aggiudicatario.' },
+    { id: 'pagamenti', label: 'Pagamenti eseguiti', hint: 'Avvenuto pagamento del saldo prezzo, dei diritti d\'asta e degli oneri, con riferimento ai bonifici.' },
+    { id: 'consegna',  label: 'Beni consegnati e stato', hint: 'Beni del lotto consegnati, nello stato di fatto in cui si trovano, visti e piaciuti, senza garanzia per vizi (vendita forzata).' },
+    { id: 'ritiro',    label: 'Ritiro, sgombero e dichiarazioni', hint: 'Modalità e termine di ritiro e sgombero a cura e spese dell\'aggiudicatario, sicurezza e smaltimenti, dichiarazioni finali delle parti.' },
+  ]},
 ]
+// Per la liquidazione controllata solo i riferimenti di cui siamo certi; gli altri si omettono
+const artDi = (tipo, proc) => {
+  if (!/controllata/i.test(proc?.tipo || '')) return tipo.art
+  return tipo.id === 'programma_liq' ? 'Art. 272 CCII' : ['supplemento_prog', 'rinuncia_beni'].includes(tipo.id) ? 'Art. 272 CCII (rinvio all\'art. 213)' : ['relazione', 'rapporto'].includes(tipo.id) ? tipo.art : ''
+}
 
 const eur = (n) => { const p = Number(n || 0).toFixed(2).split('.'); return '€ ' + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + p[1] }
 
 // Riepilogo dell'inventario e dei lotti, passato all'AI perché non inventi i beni
-async function datiProcedura(procId) {
-  const [{ data: arts }, { data: lotti }] = await Promise.all([
+const numEu = (v) => { const t = String(v ?? '').trim(); if (!t) return 0; return Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t) || 0 }
+const fmtD = (d) => d ? new Date(d).toLocaleDateString('it-IT') : ''
+const MOD = { asincrona_pvp: 'asincrona telematica (PVP)', asincrona_amag: 'asincrona telematica', sincrona_pvp: 'sincrona telematica (PVP)', sincrona_amag: 'sincrona telematica', mista: 'sincrona mista' }
+
+// Dati grezzi della procedura: beni, lotti e avvisi di vendita
+async function caricaDati(procId) {
+  const [{ data: arts }, { data: lotti }, { data: avvisi }] = await Promise.all([
     supabase.from('v_articoli_con_foto').select('*').eq('proc_id', procId),
     supabase.from('lotti').select('*, lotti_articoli(articolo_id)').eq('proc_id', procId).order('numero'),
+    supabase.from('avvisi').select('*').eq('proc_id', procId).order('data_asta'),
   ])
-  const a = arts || []
+  return { a: arts || [], lotti: lotti || [], avvisi: avvisi || [] }
+}
+
+async function datiProcedura(procId, tipo = {}) {
+  const { a, lotti, avvisi } = await caricaDati(procId)
   if (!a.length) return 'Nessun bene inventariato nell\'app.'
   const gruppi = {}
   for (const x of a) {
@@ -59,8 +110,17 @@ async function datiProcedura(procId) {
   return [
     `Beni inventariati: ${a.length}, valore di stima complessivo ${eur(tot)}.`,
     ...Object.entries(gruppi).map(([k, x]) => `- ${k}: ${x.n} voci, ${eur(x.v)} (es. ${x.es.filter(Boolean).join('; ')})`),
-    (lotti || []).length ? 'Lotti di vendita formati:\n' + lotti.map(l => `- Lotto ${l.numero || ''} ${l.nome || ''}: ${(l.lotti_articoli || []).length} beni, prezzo base ${l.prezzo_base ? eur(String(l.prezzo_base).includes(',') ? String(l.prezzo_base).replace(/\./g, '').replace(',', '.') : l.prezzo_base) : 'da definire'}`).join('\n') : 'Lotti di vendita: non ancora formati.',
-  ].join('\n')
+    (lotti || []).length ? 'Lotti di vendita formati:\n' + lotti.map(l => {
+      const nEsp = avvisi.filter(v => (v.lotti_ids || []).includes(l.id)).length
+      return `- Lotto ${l.numero || ''} ${l.nome || ''}: ${(l.lotti_articoli || []).length} ${(l.lotti_articoli || []).length === 1 ? 'bene' : 'beni'}, prezzo base ${l.prezzo_base ? eur(numEu(l.prezzo_base)) : 'da definire'}${l.offerta_minima ? ', offerta minima ' + eur(numEu(l.offerta_minima)) : ''}${nEsp ? ', posto in vendita in ' + nEsp + (nEsp === 1 ? ' avviso' : ' avvisi') : ''}`
+    }).join('\n') : 'Lotti di vendita: non ancora formati.',
+    avvisi.length ? 'Avvisi di vendita predisposti nell\'app (gli esiti delle gare NON sono registrati nell\'app):\n' + avvisi.map(v => {
+      let lm = []; try { lm = JSON.parse(v.lotti_manual || '[]') || [] } catch {}
+      const lottiAv = (v.lotti_ids || []).length ? lotti.filter(l => v.lotti_ids.includes(l.id)).map(l => 'Lotto ' + (l.numero || '') + ' ' + (l.nome || '')).join(', ') : lm.map(l => l.desc || l.nome || '').filter(Boolean).join(', ')
+      return `- ${v.n_esperimento ? v.n_esperimento + '° esperimento' : 'Esperimento'}, vendita ${MOD[v.modalita] || v.modalita || ''}${v.data_asta ? ', gara il ' + fmtD(v.data_asta) + (v.ora_asta ? ' ore ' + String(v.ora_asta).slice(0, 5) : '') : ''}${lm[0]?._termineOfferte ? ', termine offerte ' + fmtD(lm[0]._termineOfferte) : ''}${v.prezzo_base ? ', prezzo base ' + eur(numEu(v.prezzo_base)) : ''}${v.cauz_default ? ', cauzione ' + v.cauz_default + '%' : ''}${v.diritti_default ? ', diritti d\'asta ' + v.diritti_default + '%' : ''}${v.termine_saldo ? ', saldo entro ' + v.termine_saldo + ' giorni' : ''}${lottiAv ? ' — lotti: ' + lottiAv : ''} (stato: ${v.status || 'bozza'})`
+    }).join('\n') : 'Avvisi di vendita: nessuno predisposto nell\'app.',
+    tipo.dettaglio ? 'Elenco analitico dei beni:\n' + a.slice(0, 80).map((x, i) => `${i + 1}. ${[x.desc_breve, x.marca, x.modello, x.matricola && 'matr. ' + x.matricola, x.targa && 'targa ' + x.targa].filter(Boolean).join(' ')} — q.tà ${x.qta || 1}${x.stato_conservazione ? ', stato ' + x.stato_conservazione : ''}, stima ${eur(Number(x.val_giud || 0) * Number(x.qta || 1))}`).join('\n') + (a.length > 80 ? `\n(altre ${a.length - 80} voci nell\'elenco allegato)` : '') : '',
+  ].filter(Boolean).join('\n')
 }
 
 // ── Esportazione Word ────────────────────────────────────────────────
@@ -68,8 +128,7 @@ const W = 11906, M = 1134, CW = W - M * 2
 async function scaricaWord(tipo, proc, sezioni, dataDoc) {
   const g = terminiProc(proc)
   const ruolo = g.qualita(fmtTipo(proc.tipo))
-  const ctrl = /controllata/i.test(proc.tipo || '')
-  const art = tipo.id === 'programma_liq' && ctrl ? 'Art. 272 CCII' : tipo.art
+  const art = artDi(tipo, proc)
   const nrg = (proc.num || '') + (proc.anno ? '/' + proc.anno : '')
   const T = (t, o = {}) => new TextRun({ text: String(t ?? ''), font: 'Gadugi', size: 22, ...o })
   const P = (ch, o = {}) => new Paragraph({ children: Array.isArray(ch) ? ch : [ch], alignment: AlignmentType.JUSTIFIED, spacing: { after: 120, line: 300 }, ...o })
@@ -88,6 +147,31 @@ async function scaricaWord(tipo, proc, sezioni, dataDoc) {
     ['Sentenza', [proc.sentenza_num && 'n. ' + proc.sentenza_num, proc.data_apertura && 'del ' + new Date(proc.data_apertura).toLocaleDateString('it-IT')].filter(Boolean).join(' ')]]
   const tbl = new Table({ width: { size: CW, type: WidthType.DXA }, columnWidths: [CW * 0.35, CW * 0.65],
     rows: righe.map(([l, v]) => new TableRow({ children: [cell(l, CW * 0.35, 'EEF2F7'), cell(v || '—', CW * 0.65)] })) })
+  // Tabella allegata: elenco beni o lotti, dai dati dell'app
+  const allegato = []
+  if (tipo.tabella) {
+    const { a, lotti } = await caricaDati(proc.id)
+    const riga = (vals, ws, sh, bold) => new TableRow({ tableHeader: !!bold, children: vals.map((v, i) => new TableCell({ width: { size: ws[i], type: WidthType.DXA }, borders: { top: BT, bottom: BT, left: BT, right: BT },
+      shading: sh ? { fill: sh, type: ShadingType.CLEAR } : undefined, margins: { top: 40, bottom: 40, left: 80, right: 80 },
+      children: [new Paragraph({ alignment: i === vals.length - 1 && i > 0 ? AlignmentType.RIGHT : AlignmentType.LEFT, children: [T(v, { size: 18, bold: !!bold, color: sh === '244061' ? 'FFFFFF' : undefined })] })] })) })
+    if (tipo.tabella === 'beni' && a.length) {
+      const ws = [CW * 0.07, CW * 0.63, CW * 0.1, CW * 0.2]
+      const tot = a.reduce((s, x) => s + Number(x.val_giud || 0) * Number(x.qta || 1), 0)
+      allegato.push(H('ELENCO ANALITICO DEI BENI INVENTARIATI'), new Table({ width: { size: CW, type: WidthType.DXA }, columnWidths: ws, rows: [
+        riga(['N.', 'Descrizione', 'Q.tà', 'Valore di stima'], ws, '244061', true),
+        ...a.map((x, i) => riga([String(i + 1), [x.desc_breve, x.marca, x.modello, x.matricola && 'matr. ' + x.matricola, x.targa && 'targa ' + x.targa].filter(Boolean).join(' '), String(x.qta || 1), eur(Number(x.val_giud || 0) * Number(x.qta || 1))], ws, i % 2 ? 'F5F7FA' : null)),
+        riga(['', 'TOTALE', '', eur(tot)], ws, 'EEF2F7', true),
+      ] }))
+    }
+    if (tipo.tabella === 'lotti' && lotti.length) {
+      const ws = [CW * 0.12, CW * 0.58, CW * 0.1, CW * 0.2]
+      allegato.push(H('PROSPETTO DEI LOTTI'), new Table({ width: { size: CW, type: WidthType.DXA }, columnWidths: ws, rows: [
+        riga(['Lotto', 'Descrizione', 'N. beni', 'Prezzo base'], ws, '244061', true),
+        ...lotti.map((l, i) => riga([String(l.numero || i + 1), [l.nome, l.descrizione].filter(Boolean).join(' — '), String((l.lotti_articoli || []).length), l.prezzo_base ? eur(numEu(l.prezzo_base)) : '—'], ws, i % 2 ? 'F5F7FA' : null)),
+      ] }))
+    }
+  }
+  // Intestazioni bianche su fondo scuro nelle tabelle allegate
   const logo = localStorage.getItem('ip_logo')
   const compilate = tipo.sezioni.filter(z => (sezioni[z.id] || '').trim())
   const doc = new Document({
@@ -101,16 +185,24 @@ async function scaricaWord(tipo, proc, sezioni, dataDoc) {
         C(T(fmtTipo(proc.tipo).toUpperCase() + ' N. ' + nrg, { bold: true })),
         C(T('\u201c' + (proc.nome || '') + '\u201d', { bold: true })),
         C(T(tipo.label.toUpperCase(), { bold: true, size: 28 }), { spacing: { before: 360, after: 60 } }),
-        C(T('(' + art.replace('Art.', 'art.') + ')', { italics: true })),
+        ...(art ? [C(T('(' + art.replace('Art.', 'art.').replace('Artt.', 'artt.') + ')', { italics: true }))] : []),
         new Paragraph({ children: [] }),
-        P([T('Ill.mo Sig. Giudice Delegato' + (proc.giudice ? ' ' + proc.giudice : '') + ',')]),
-        P(T(g.apertura + ' ' + (proc.curatore || '__________') + ', ' + g.nominato + ' ' + ruolo + ' della procedura in epigrafe, deposita ' + ({ relazione: 'la presente relazione particolareggiata', rapporto: 'il presente rapporto riepilogativo' }[tipo.id] || 'il presente programma di liquidazione') + '.')),
+        ...(tipo.verbale ? [] : [
+          P([T('Ill.mo Sig. Giudice Delegato' + (proc.giudice ? ' ' + proc.giudice : '') + ',')]),
+          P(T(g.apertura + ' ' + (proc.curatore || '__________') + ', ' + g.nominato + ' ' + ruolo + ' della procedura in epigrafe, ' + (tipo.deposita || ('deposita ' + ({ relazione: 'la presente relazione particolareggiata', rapporto: 'il presente rapporto riepilogativo' }[tipo.id] || 'il presente programma di liquidazione') + '.')))),
+        ]),
         tbl,
         ...compilate.flatMap((z, i) => [H((i + 1) + '. ' + z.label.toUpperCase()), ...testo(sezioni[z.id])]),
+        ...allegato,
         new Paragraph({ children: [] }),
-        P(T((proc.tribunale || 'Lecco') + ', ' + (dataDoc ? new Date(dataDoc).toLocaleDateString('it-IT') : '')), { keepNext: true }),
-        ...[T(g.ilLa + ' ' + ruolo, { bold: true }), T(proc.curatore || ''), T(''), T('______________________________')]
-          .map((r, i, a) => new Paragraph({ children: [r], indent: { left: Math.floor(CW / 2) }, keepNext: i < a.length - 1 })),
+        P(T((tipo.verbale ? 'Letto, confermato e sottoscritto. ' : '') + (proc.tribunale || 'Lecco') + ', ' + (dataDoc ? new Date(dataDoc).toLocaleDateString('it-IT') : '')), { keepNext: true }),
+        ...(tipo.verbale
+          ? [new Table({ width: { size: CW, type: WidthType.DXA }, columnWidths: [CW / 2, CW / 2], borders: { top: { style: BorderStyle.NONE }, bottom: { style: BorderStyle.NONE }, left: { style: BorderStyle.NONE }, right: { style: BorderStyle.NONE }, insideHorizontal: { style: BorderStyle.NONE }, insideVertical: { style: BorderStyle.NONE } },
+              rows: [new TableRow({ cantSplit: true, children: [[g.ilLa + ' ' + ruolo, proc.curatore || ''], [tipo.firmaAltra || 'Gli intervenuti', '']].map(([a1, a2]) => new TableCell({ width: { size: CW / 2, type: WidthType.DXA },
+                borders: { top: { style: BorderStyle.NONE }, bottom: { style: BorderStyle.NONE }, left: { style: BorderStyle.NONE }, right: { style: BorderStyle.NONE } },
+                children: [C(T(a1, { bold: true })), C(T(a2)), C(T('')), C(T('______________________________'))] })) })] })]
+          : [T(g.ilLa + ' ' + ruolo, { bold: true }), T(proc.curatore || ''), T(''), T('______________________________')]
+            .map((r, i, a) => new Paragraph({ children: [r], indent: { left: Math.floor(CW / 2) }, keepNext: i < a.length - 1 }))),
       ],
     }],
   })
@@ -135,7 +227,7 @@ function DocumentoForm({ tipo, procId, documento, onSave, onClose }) {
     setLoading(l => ({ ...l, [sez.id]: true }))
     try {
       const proc = (await supabase.from('procedure').select('*').eq('id', procId).single()).data || {}
-      const dati = await datiProcedura(procId)
+      const dati = await datiProcedura(procId, tipo)
       const g = terminiProc(proc)
       const prompt = `Sei un esperto di diritto concorsuale italiano con ventennale esperienza nella redazione di atti giudiziali.
 ${[
@@ -157,9 +249,10 @@ SOGGETTO SPECIALIZZATO ALLA VENDITA: ${proc.commissionario || 'Pro.Ges.S. S.r.l.
 
 DATI REALI DELL'INVENTARIO (usa SOLO questi; non inventare beni, importi, date o fatti):
 ${dati}
-SEZIONE DA REDIGERE: ${sez.label} (${tipo.id === 'programma_liq' && /controllata/i.test(proc.tipo || '') ? 'art. 272 CCII, che rinvia all\'art. 213 in quanto compatibile' : tipo.art})
+DOCUMENTO: ${tipo.label}${artDi(tipo, proc) ? ' (' + (tipo.id === 'programma_liq' && /controllata/i.test(proc.tipo || '') ? 'art. 272 CCII, che rinvia all\'art. 213 in quanto compatibile' : artDi(tipo, proc)) + ')' : ''}${tipo.verbale ? ' — è un verbale: scrivi in forma di verbale, in terza persona e al presente' : ''}
+SEZIONE DA REDIGERE: ${sez.label}
 ISTRUZIONI SPECIFICHE: ${sez.hint}
-${sezioni[sez.id] ? 'BOZZA PRECEDENTE (migliora e arricchisci): ' + sezioni[sez.id].substring(0, 500) : ''}`
+${sezioni[sez.id] ? 'TESTO GIÀ SCRITTO NELLA SEZIONE (contiene dati reali da usare e conservare: migliora la forma e completa, senza contraddirli): ' + sezioni[sez.id].substring(0, 3000) : ''}`
 
       const testo = await callAI({ messages: [{ role: 'user', content: prompt }] })
       setSezioni(s => ({ ...s, [sez.id]: testo }))
@@ -207,7 +300,7 @@ ${sezioni[sez.id] ? 'BOZZA PRECEDENTE (migliora e arricchisci): ' + sezioni[sez.
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', background: 'var(--bg3)', borderBottom: sezioni[sez.id] ? '1px solid var(--border)' : 'none' }}>
             <div>
               <div style={{ fontSize: 13, fontWeight: 600 }}>{i + 1}. {sez.label}</div>
-              <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 2 }}>{sez.hint.substring(0, 80)}…</div>
+              <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 2 }}>{sez.hint}</div>
             </div>
             <button
               className="btn btn-primary btn-sm"
@@ -370,7 +463,7 @@ export default function Contratti() {
               <span style={{ fontSize: 28, flexShrink: 0 }}>{t.icon}</span>
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 2 }}>{t.label}</div>
-                <div style={{ fontSize: 11, color: 'var(--accent)' }}>{t.art}</div>
+                {t.art && <div style={{ fontSize: 11, color: 'var(--accent)' }}>{t.art}</div>}
                 <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 2 }}>{t.sezioni.length} sezioni con generazione AI</div>
               </div>
               <FileText size={16} color="var(--text3)" />
