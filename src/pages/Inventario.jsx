@@ -753,13 +753,13 @@ Rispondi SOLO con il codice, nessun altro testo.`
 
       // artRows ora generato nel bodyHtml
 
-      // La decurtazione prudenziale si applica a parte, sul totale: i valori dei singoli beni restano quelli dell'inventario
+      // La decurtazione per assenza di garanzia si applica a parte, sul totale: i valori dei singoli beni restano quelli dell'inventario
       const decPct = Math.min(100, Math.max(0, parseFloat(String(decurtazione).replace(',', '.')) || 0))
       const decVal = Math.round(totVG * decPct) / 100
       const totBanner = !estimativo ? '' : decPct > 0
         ? '<div class="tot-banner-est"><table class="tot-tbl">'
           + '<tr><td>Totale valori di inventario</td><td>' + fmtEurLocal(totVG) + '</td></tr>'
-          + '<tr><td>Decurtazione prudenziale (' + String(decPct).replace('.', ',') + '%)</td><td>\u2013 ' + fmtEurLocal(decVal) + '</td></tr>'
+          + '<tr><td>Decurtazione del ' + String(decPct).replace('.', ',') + '% per assenza di garanzia, trattandosi di vendita giudiziaria</td><td>\u2013 ' + fmtEurLocal(decVal) + '</td></tr>'
           + '<tr class="tot-fin"><td>Valore di stima finale</td><td>' + fmtEurLocal(totVG - decVal) + '</td></tr></table></div>'
         : '<div class="tot-banner-est"><b>Valore di Stima totale:</b> ' + fmtEurLocal(totVG) + '</div>'
       const printBtn = '<div class="print-bar no-print"><div style="flex:1"><div style="font-weight:700;font-size:14px;margin-bottom:3px">\uD83D\uDCCB ' + titoloDoc + '</div>'
@@ -1003,7 +1003,7 @@ Rispondi SOLO con il codice, nessun altro testo.`
             </div>
           </div>
           <div className="form-group" style={{ marginTop: 16 }}>
-            <label className="form-label">Decurtazione prudenziale (%) — solo report estimativo</label>
+            <label className="form-label">Decurtazione per assenza di garanzia (%) — solo report estimativo</label>
             <input type="number" min="0" max="100" step="0.5" className="form-input" value={decurtazione} onChange={e => setDecurtazione(e.target.value)} />
             <span style={{ fontSize: 11, color: 'var(--text3)', marginTop: 4, display: 'block' }}>Si applica a parte, sul totale. Metti 0 per non applicarla; usa la stessa percentuale della relazione di stima.</span>
           </div>

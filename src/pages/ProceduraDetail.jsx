@@ -999,7 +999,7 @@ async function _genRelazioneStima(proc, opts, articoli, logoB64) {
   const tblSint = new Table({ width:{size:CW,type:WidthType.DXA}, columnWidths:[S1,S2], borders:BTS, rows:[
     new TableRow({ children:[ mkCell([T('Descrizione',{bold:true,size:20,color:'FFFFFF'})],S1,{fill:'244061'}), mkCell([T('Valore stimato',{bold:true,size:20,color:'FFFFFF'})],S2,{fill:'244061',align:AlignmentType.RIGHT}) ] }),
     new TableRow({ children:[ mkCell([T('Beni mobili e attrezzature aziendali',{size:20})],S1), mkCell([T(eu(totVG),{size:20})],S2,{align:AlignmentType.RIGHT}) ] }),
-    ...(decPct > 0 ? [new TableRow({ children:[ mkCell([T('Decurtazione prudenziale ('+decPct.toString().replace('.',',')+'%)',{size:20})],S1), mkCell([T('\u2013 '+eu(decVal),{size:20})],S2,{align:AlignmentType.RIGHT}) ] })] : []),
+    ...(decPct > 0 ? [new TableRow({ children:[ mkCell([T('Decurtazione del '+decPct.toString().replace('.',',')+'% per assenza di garanzia, trattandosi di vendita giudiziaria',{size:20})],S1), mkCell([T('\u2013 '+eu(decVal),{size:20})],S2,{align:AlignmentType.RIGHT}) ] })] : []),
     new TableRow({ children:[ mkCell([B('VALORE DI STIMA COMPLESSIVO',20)],S1,{fill:'EEF2F7'}), mkCell([B(eu(netVG),22)],S2,{fill:'EEF2F7',align:AlignmentType.RIGHT}) ] }),
   ]})
 
@@ -1023,7 +1023,7 @@ async function _genRelazioneStima(proc, opts, articoli, logoB64) {
     P(T('La valutazione dei beni \u00e8 stata condotta secondo il metodo comparativo di mercato, integrato con il metodo del costo di riproduzione deprezzato, tenendo conto dello stato d\u2019uso effettivo, del grado di obsolescenza tecnica ed economica, nonch\u00e9 delle concrete possibilit\u00e0 di realizzo in sede di vendita giudiziale. Si \u00e8 altres\u00ec considerato il livello di specializzazione dei beni, la loro ricollocabilit\u00e0 sul mercato dell\u2019usato e la documentazione tecnica disponibile.')),
     P(T('Nel determinare i valori, si \u00e8 tenuto conto dei seguenti fattori: svalutazione fisiologica dovuta all\u2019utilizzo prolungato; limitata richiesta di mercato per beni destinati ad attivit\u00e0 settoriali specifiche; difficolt\u00e0 di ricollocazione in contesto liquidatorio, caratterizzato da tempi contingentati e limitate opportunit\u00e0 di valorizzazione; contesto di vendita forzata, che notoriamente deprime i valori di realizzo rispetto alle condizioni ordinarie di mercato.')),
     P([B('Contesto di stima: '), T(contestoStima||'Liquidazione giudiziale (valori liquidatori)')]),
-    P([T('Al totale dei valori dell\u2019inventario \u00e8 applicata, a parte, un\u2019ulteriore decurtazione prudenziale del '), B(decPct.toString().replace('.',',')+'%'), T(', a titolo di visto e piaciuto e per riflettere il rischio di realizzo in sede di vendita giudiziale, come riportato nel prospetto di sintesi.')]),
+    P([T('Al totale dei valori dell\u2019inventario \u00e8 applicata, a parte, una decurtazione del '), B(decPct.toString().replace('.',',')+'%'), T(' per assenza di garanzia, trattandosi di vendita giudiziaria, come riportato nel prospetto di sintesi.')]),
     ...(noteCriteri ? [P([B('Note aggiuntive: '), T(noteCriteri)])] : []),
   ]
   const fb_concl = [
@@ -1126,7 +1126,7 @@ function TabRelazioneStima({ proc }) {
           + (contestoMacro ? '- Macro: '+contestoMacro+'\n' : '')
           + (codiceAteco ? '- ATECO: '+codiceAteco+'\n' : '')
           + '- Contesto stima: '+contestoStima+'\n'
-          + '- Decurtazione prudenziale: '+decurtazione+'%, applicata A PARTE sul totale; valore di stima finale '+eu2(totVG*(1-(parseFloat(String(decurtazione).replace(',','.'))||0)/100))+' (cita solo questo come valore finale)\n'
+          + '- Decurtazione del '+decurtazione+'% per assenza di garanzia (vendita giudiziaria), applicata A PARTE sul totale; valore di stima finale '+eu2(totVG*(1-(parseFloat(String(decurtazione).replace(',','.'))||0)/100))+' (cita solo questo come valore finale)\n'
           + (noteCriteri ? '- Note criteri: '+noteCriteri+'\n' : '')
           + (beniEsclusi ? '- Beni esclusi: '+beniEsclusi+'\n' : '')
           + (noteConclusive ? '- Note conclusive: '+noteConclusive+'\n' : '')
@@ -1222,7 +1222,7 @@ function TabRelazioneStima({ proc }) {
         <div className="card-body">
           <div className="form-grid">
             <div className="form-group">
-              <label className="form-label">Decurtazione prudenziale (%)</label>
+              <label className="form-label">Decurtazione per assenza di garanzia (%)</label>
               <input className="form-input" value={decurtazione} onChange={e=>setDecurtazione(e.target.value)} />
             </div>
             <div className="form-group">
