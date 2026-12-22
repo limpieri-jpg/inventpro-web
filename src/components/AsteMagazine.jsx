@@ -23,6 +23,7 @@ const pct = (n) => String(n).replace('.', ',')
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]))
 const locale = (d) => { const p = (x) => String(x).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}` }
 export const unisci = (data, ora) => data ? `${String(data).slice(0, 10)}T${(ora || '12:00').slice(0, 5)}` : ''
+const K_MODULO = 'ip_amag_modulo'      // sul sito c'è il modulo che avvia il caricamento da solo
 const segnalibro = `javascript:(function(){var s=document.createElement('script');s.src='https://limpieri-jpg.github.io/inventpro-web/astemagazine.js?'+Date.now();s.onerror=function(){alert('InventPro non raggiungibile: riprova.')};document.body.appendChild(s)})()`
 
 const codiceProc = (p) => [(fmtTipo(p.tipo).match(/\b[A-Za-z]/g) || ['P']).join('').toUpperCase() + (p.num || ''), (p.anno || '').toString().replace(/[^\d]+/g, '-'), (p.tribunale || '').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase()].filter(Boolean).join('-')
@@ -89,6 +90,7 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica, onAg
   const [anteprima, setAnteprima] = useState(null)
   const [pannello, setPannello] = useState(() => localStorage.getItem(K_URL) || '')
   const pubRef = useRef({}), coda = useRef(Promise.resolve()), pronti = useRef(null), finestra = useRef(null), linkRef = useRef(null)
+  const giro = useRef(null)      // cambia a ogni "Apri": il riquadro chiuso si ripresenta solo per un nuovo giro
 
   // Salva nel database lo stato della pubblicazione; le scritture vanno in fila per non sovrascriversi
   const salva = (fn) => {
@@ -283,7 +285,7 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica, onAg
     let url; try { url = new URL(pannello.trim()); if (!SITI.includes(url.origin) || !/^\/admin[^/]+\//.test(url.pathname)) throw 0 } catch { err.push('Indirizzo del pannello di astemagazine, in fondo: copia quello che vedi quando amministri il sito.') }
     if (err.length) { setStato('Non posso ancora aprire astemagazine. Manca:\n' + err.map(x => '\u2022 ' + x).join('\n')); return }
     const pulito = url.origin + url.pathname.replace(/[^/]*$/, '') + 'index.php'      // senza il codice di sessione
-    localStorage.setItem(K_URL, pulito); setPannello(pulito); pronti.current = null
+    localStorage.setItem(K_URL, pulito); setPannello(pulito); pronti.current = null; giro.current = Date.now()
     finestra.current = window.open(pulito, 'astemagazine')
     if (!finestra.current) { setStato('Il browser ha bloccato la nuova scheda: consenti i popup per InventPro e riprova.'); return }
     await salva(p => ({ ...p, testi }))
@@ -298,8 +300,8 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica, onAg
         descBreve: `<p><strong>${esc(titolo)}</strong><br />${e.esperimento}° esperimento di vendita</p>`, desc: testoLotto(r),
       }
     })
-    finestra.current.postMessage({ tipo: 'ip-amag-lotti', lotti: pronti.current }, url.origin)      // se il riquadro era già in attesa
-    setStato('Ho aperto astemagazine in un\'altra scheda. Accedi se richiesto, poi premi "Carica da InventPro" nella barra dei preferiti. Lascia aperta questa finestra.')
+    finestra.current.postMessage({ tipo: 'ip-amag-lotti', giro: giro.current, lotti: pronti.current }, url.origin)      // se il riquadro era già in attesa
+    setStato(localStorage.getItem(K_MODULO) ? 'Ho aperto astemagazine in un\'altra scheda. Accedi se richiesto: i lotti compaiono da soli. Lascia aperta questa finestra.' : 'Ho aperto astemagazine in un\'altra scheda. Accedi se richiesto. Se i lotti non compaiono da soli, premi "Carica da InventPro" nella barra dei preferiti. Lascia aperta questa finestra.')
   })
 
   // Dialogo con la scheda di astemagazine: si risponde solo a quel sito
@@ -307,7 +309,7 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica, onAg
     const ascolta = async (ev) => {
       if (!SITI.includes(ev.origin) || !ev.data || !finestra.current || ev.source !== finestra.current || !pronti.current) return
       const rispondi = (m) => ev.source.postMessage(m, ev.origin), m = ev.data
-      if (m.tipo === 'ip-amag-pronto') { rispondi({ tipo: 'ip-amag-lotti', lotti: pronti.current }); setStato('Lotti inviati ad astemagazine: prosegui in quella scheda e lascia aperta questa finestra.') }
+      if (m.tipo === 'ip-amag-pronto') { if (m.modulo) localStorage.setItem(K_MODULO, '1'); rispondi({ tipo: 'ip-amag-lotti', giro: giro.current, lotti: pronti.current }); setStato('Lotti inviati ad astemagazine: prosegui in quella scheda e lascia aperta questa finestra.') }
       if (m.tipo === 'ip-amag-chiedi-foto') {
         const r = righe.find(x => x.l.id === m.id); if (!r) return
         try {
@@ -392,7 +394,7 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica, onAg
         <div className="form-grid" style={{ marginTop: 12 }}>
           <div className="form-section">Collegamento</div>
           <Campo full label="Indirizzo del pannello di astemagazine" value={pannello} onChange={setPannello} aiuto="Si inserisce una volta sola e resta salvato solo su questo browser." />
-          <div className="form-col-full" style={{ fontSize: 13 }}>Solo la prima volta: trascina questo pulsante nella barra dei preferiti (Ctrl+Maiusc+B per mostrarla).{' '}
+          <div className="form-col-full" style={{ fontSize: 13 }}>{localStorage.getItem(K_MODULO) ? 'Il modulo su astemagazine è attivo: i lotti compaiono da soli. Pulsante di riserva, da trascinare nella barra' : 'Senza il modulo su astemagazine: trascina, una volta sola, questo pulsante nella barra'}  dei preferiti (Ctrl+Maiusc+B per mostrarla).{' '}
             <a ref={linkRef} onClick={ev => ev.preventDefault()} draggable className="btn btn-ghost btn-sm" style={{ display: 'inline-flex', cursor: 'grab' }}>Carica da InventPro</a></div>
         </div>
       </>}
