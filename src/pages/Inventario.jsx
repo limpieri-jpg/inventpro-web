@@ -625,6 +625,7 @@ export default function Inventario() {
   const [page, setPage] = useState(0)
   const [showFallcoModal, setShowFallcoModal] = useState(false)
   const [showReportModal, setShowReportModal] = useState(false)
+  const [decurtazione, setDecurtazione] = useState('15')   // % prudenziale del report estimativo, come nella relazione di stima
   const [genSiecic, setGenSiecic] = useState(false)
   const [dataDeposito, setDataDeposito] = useState('')
   const [exportingFallco, setExportingFallco] = useState(false)
@@ -752,7 +753,15 @@ Rispondi SOLO con il codice, nessun altro testo.`
 
       // artRows ora generato nel bodyHtml
 
-      const totBanner = estimativo ? '<div class="tot-banner-est"><b>Valore di Stima totale:</b> ' + fmtEurLocal(totVG) + '</div>' : ''
+      // La decurtazione prudenziale si applica a parte, sul totale: i valori dei singoli beni restano quelli dell'inventario
+      const decPct = Math.min(100, Math.max(0, parseFloat(String(decurtazione).replace(',', '.')) || 0))
+      const decVal = Math.round(totVG * decPct) / 100
+      const totBanner = !estimativo ? '' : decPct > 0
+        ? '<div class="tot-banner-est"><table class="tot-tbl">'
+          + '<tr><td>Totale valori di inventario</td><td>' + fmtEurLocal(totVG) + '</td></tr>'
+          + '<tr><td>Decurtazione prudenziale (' + String(decPct).replace('.', ',') + '%)</td><td>\u2013 ' + fmtEurLocal(decVal) + '</td></tr>'
+          + '<tr class="tot-fin"><td>Valore di stima finale</td><td>' + fmtEurLocal(totVG - decVal) + '</td></tr></table></div>'
+        : '<div class="tot-banner-est"><b>Valore di Stima totale:</b> ' + fmtEurLocal(totVG) + '</div>'
       const printBtn = '<div class="print-bar no-print"><div style="flex:1"><div style="font-weight:700;font-size:14px;margin-bottom:3px">\uD83D\uDCCB ' + titoloDoc + '</div>'
         + '<div style="font-size:11px;opacity:.9">\u2460 Clicca <b>Stampa/Salva PDF</b> &nbsp;\u2461 Destinazione: <b>Salva come PDF</b> &nbsp;\u2462 Disattiva <b>Intestazioni e pi\u00e8 di pagina</b> + attiva <b>Grafica di sfondo</b></div></div>'
         + '<button onclick="window.print()" class="print-btn">\uD83D\uDDB8 Stampa / Salva PDF</button></div>'
@@ -763,7 +772,7 @@ Rispondi SOLO con il codice, nessun altro testo.`
         + (proc.curatore ? 'Curatore: <em>' + proc.curatore + '</em>' : '') + '</div>'
         + '<img src="' + procQR + '" style="width:60px;height:60px">'
         + '</div></div>'
-      const css = '@page{size:A4 portrait;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}*{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,sans-serif;font-size:11px;color:#222;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}.print-bar{position:sticky;top:0;background:#1d4ed8;color:#fff;padding:10px 20px;display:flex;align-items:center;gap:16px;z-index:999}.print-btn{background:#fff;color:#1d4ed8;border:none;padding:8px 18px;border-radius:6px;font-weight:700;cursor:pointer;font-size:13px}.page{width:210mm;min-height:297mm;padding:0;page-break-after:always;break-after:page;display:flex;flex-direction:column}.page:last-child{page-break-after:auto;break-after:auto}.page-inner{flex:1;padding:10mm 12mm 8mm}.page-hdr{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding-bottom:6px;border-bottom:2px solid #2d6a7f;margin-bottom:12px}.page-hdr-info{text-align:right;font-size:9px;line-height:1.7;color:#333}.page-hdr-info b{font-size:11px;color:#000;display:block}.page-ftr{border-top:1px solid #ccc;padding:4px 12mm;font-size:9px;color:#666;display:flex;align-items:center;background:#fff}.card{border:1px solid #aaa;margin-bottom:12px;page-break-inside:avoid;break-inside:avoid}.card-hdr{background:#1a3a5c;color:#fff;display:flex;align-items:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}.card-num{width:36px;min-height:36px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0;background:rgba(255,255,255,.15)}.card-title{font-size:12px;font-weight:700;padding:8px 10px;flex:1}.card-body{width:100%;border-collapse:collapse;padding:6px 12px}.qr-cell{width:80px;vertical-align:top;padding:8px 4px 8px 8px}.meta-cell{vertical-align:top;padding:6px 10px 6px 10px}.meta-tbl{border-collapse:collapse}.lbl{font-weight:700;padding-right:6px;white-space:nowrap;line-height:1.8;vertical-align:top}.photos-wrap{padding:0 12px 10px}.photos-lbl{margin-bottom:4px}.photos-row{display:flex;flex-wrap:wrap;gap:6px}.photo{width:185px;height:138px;object-fit:cover;border:1px solid #ccc}.tot-banner-est{background:#8b1a1a;color:#fff;padding:14px 24px;margin-top:16px;font-size:16px;text-align:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}@media print{.no-print{display:none!important}}'
+      const css = '@page{size:A4 portrait;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}*{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,sans-serif;font-size:11px;color:#222;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}.print-bar{position:sticky;top:0;background:#1d4ed8;color:#fff;padding:10px 20px;display:flex;align-items:center;gap:16px;z-index:999}.print-btn{background:#fff;color:#1d4ed8;border:none;padding:8px 18px;border-radius:6px;font-weight:700;cursor:pointer;font-size:13px}.page{width:210mm;min-height:297mm;padding:0;page-break-after:always;break-after:page;display:flex;flex-direction:column}.page:last-child{page-break-after:auto;break-after:auto}.page-inner{flex:1;padding:10mm 12mm 8mm}.page-hdr{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding-bottom:6px;border-bottom:2px solid #2d6a7f;margin-bottom:12px}.page-hdr-info{text-align:right;font-size:9px;line-height:1.7;color:#333}.page-hdr-info b{font-size:11px;color:#000;display:block}.page-ftr{border-top:1px solid #ccc;padding:4px 12mm;font-size:9px;color:#666;display:flex;align-items:center;background:#fff}.card{border:1px solid #aaa;margin-bottom:12px;page-break-inside:avoid;break-inside:avoid}.card-hdr{background:#1a3a5c;color:#fff;display:flex;align-items:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}.card-num{width:36px;min-height:36px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0;background:rgba(255,255,255,.15)}.card-title{font-size:12px;font-weight:700;padding:8px 10px;flex:1}.card-body{width:100%;border-collapse:collapse;padding:6px 12px}.qr-cell{width:80px;vertical-align:top;padding:8px 4px 8px 8px}.meta-cell{vertical-align:top;padding:6px 10px 6px 10px}.meta-tbl{border-collapse:collapse}.lbl{font-weight:700;padding-right:6px;white-space:nowrap;line-height:1.8;vertical-align:top}.photos-wrap{padding:0 12px 10px}.photos-lbl{margin-bottom:4px}.photos-row{display:flex;flex-wrap:wrap;gap:6px}.photo{width:185px;height:138px;object-fit:cover;border:1px solid #ccc}.tot-banner-est{background:#8b1a1a;color:#fff;padding:14px 24px;margin-top:16px;font-size:16px;text-align:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}.tot-tbl{width:100%;border-collapse:collapse;font-size:13px}.tot-tbl td{padding:4px 0;text-align:left}.tot-tbl td:last-child{text-align:right;white-space:nowrap}.tot-fin td{font-size:16px;font-weight:700;border-top:1px solid rgba(255,255,255,.6);padding-top:8px}.tot-banner-est{page-break-inside:avoid;break-inside:avoid}@media print{.no-print{display:none!important}}'
 
       // Header ripetuto su ogni pagina
       const hdrHtml = '<div class="page-hdr"><div>' + logoHtml + '</div>'
@@ -990,8 +999,13 @@ Rispondi SOLO con il codice, nessun altro testo.`
             <div style={{ flex: 1, border: '1px solid var(--border)', borderRadius: 8, padding: 16, textAlign: 'center', cursor: 'pointer' }} onClick={() => genReport(true)}>
               <div style={{ fontSize: 28, marginBottom: 8 }}>💰</div>
               <div style={{ fontWeight: 600, marginBottom: 4 }}>Report estimativo</div>
-              <div style={{ fontSize: 12, color: 'var(--text3)' }}>Valori mercato + giudiziale + totale</div>
+              <div style={{ fontSize: 12, color: 'var(--text3)' }}>Valori dei beni + totale con decurtazione</div>
             </div>
+          </div>
+          <div className="form-group" style={{ marginTop: 16 }}>
+            <label className="form-label">Decurtazione prudenziale (%) — solo report estimativo</label>
+            <input type="number" min="0" max="100" step="0.5" className="form-input" value={decurtazione} onChange={e => setDecurtazione(e.target.value)} />
+            <span style={{ fontSize: 11, color: 'var(--text3)', marginTop: 4, display: 'block' }}>Si applica a parte, sul totale. Metti 0 per non applicarla; usa la stessa percentuale della relazione di stima.</span>
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
             <button className="btn btn-ghost" onClick={() => setShowReportModal(false)}>Annulla</button>
