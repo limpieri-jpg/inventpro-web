@@ -35,6 +35,27 @@ export function descrizioneLotto({ titolo, lotto, arts, e, base, minima }) {
 }
 
 
+// Titolo e descrizione per i motori di ricerca: Google mostra circa 70 e 160 caratteri
+export const SEO_TITOLO = 70, SEO_DESC = 160
+const pulisciSeo = (s) => String(s || '').replace(/[<>={}]/g, ' ').replace(/\s+/g, ' ').trim()      // caratteri rifiutati dal sito
+const MINUSCOLE = /^(a|ad|al|alla|con|da|dal|dei|del|della|delle|di|e|ed|gli|i|il|in|la|le|lo|n|o|per|su|tra|un|una)$/i
+const nomeSeo = (titolo) => {
+  const t = pulisciSeo(titolo).replace(/^lotto\s+(unico|\d+\w?)\s*[:\-\u2013\u2014.]*\s*/i, '') || pulisciSeo(titolo)
+  if (t !== t.toUpperCase()) return t[0].toUpperCase() + t.slice(1)
+  return t.split(' ').map((w, i) => i && MINUSCOLE.test(w) ? w.toLowerCase() : /\d/.test(w) || (w.length <= 3 && !MINUSCOLE.test(w)) ? w : w.toLowerCase().replace(/(^|[^\p{L}])(\p{L})/gu, (_, a, b) => a + b.toUpperCase())).join(' ')
+}
+const taglia = (s, n) => s.length <= n ? s : s.slice(0, n - 1).replace(/\s+\S*$/, '') + '\u2026'
+export function testiSeo({ titolo, arts, base, e, proc }) {
+  const nome = nomeSeo(titolo), trib = proc.tribunale ? `Tribunale di ${String(proc.tribunale).replace(/^tribunale\s+(di\s+)?/i, '')}` : ''
+  const unisciFin = (inizio, pezzi, max) => pezzi.filter(Boolean).reduce((s, p) => (s + p).length <= max ? s + p : s, taglia(inizio, max))
+  const beni = [...new Set(arts.map(a => pulisciSeo(a.desc_breve).toLowerCase()).filter(Boolean))].slice(0, 3)
+  const testa = `${taglia(nome, 80)} all'asta`, prova = arts.length > 1 && beni.length > 1 ? `${testa}: ${beni.join(', ')}` : testa
+  const coda = [` ${[[fmtTipo(proc.tipo), [proc.num, proc.anno].filter(Boolean).join('/')].filter(Boolean).join(' '), trib].filter(Boolean).join(', ')}.`,
+    base > 0 && ` Prezzo base \u20ac ${it(base)}.`, e.termineCauzione && ` Offerte entro il ${e.termineCauzione.slice(0, 10).split('-').reverse().join('/')}.`, ' Foto e avviso di vendita online.']
+  const essenziale = coda.slice(0, 3).filter(Boolean).join('').length
+  return { titolo: unisciFin(taglia(`${nome} all'asta`, SEO_TITOLO), [trib && ` - ${trib}`, ' | AsteMagazine'], SEO_TITOLO), desc: unisciFin((prova.length + 1 + essenziale <= SEO_DESC ? prova : testa) + '.', coda, SEO_DESC) }
+}
+
 // Impronta breve di un contenuto: serve a capire se è cambiato dopo aver salvato un PDF
 const impronta = (x) => { const t = JSON.stringify(x); let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return h.toString(36) + '-' + t.length }
 
@@ -121,7 +142,9 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica, onAg
       setTesti(Object.fromEntries(gara.righe.map(({ l: x, arts }) => {
         // Il codice identifica l'articolo sul sito: negli esperimenti successivi si riprende quello già usato
         const s = pubRef.current.testi?.[x.id] || (tutti.data || []).map(y => y.pubblicazione?.testi?.[x.id]).find(Boolean)
-        return [x.id, { codice: s?.codice || `${base}-L${x.numero}`.slice(0, 32), titolo: s?.titolo || `LOTTO ${x.numero}: ${x.nome || arts[0]?.desc_breve || 'BENI MOBILI'}`.toUpperCase().slice(0, 120) }]
+        return [x.id, { codice: s?.codice || `${base}-L${x.numero}`.slice(0, 32), titolo: s?.titolo || `LOTTO ${x.numero}: ${x.nome || arts[0]?.desc_breve || 'BENI MOBILI'}`.toUpperCase().slice(0, 120),
+          // la descrizione riporta prezzo e scadenza: quella scritta a mano vale solo per questo esperimento
+          ...(s?.seoTitolo !== undefined ? { seoTitolo: s.seoTitolo } : {}), ...(pubRef.current.testi?.[x.id]?.seoDesc !== undefined ? { seoDesc: pubRef.current.testi[x.id].seoDesc } : {}) }]
       })))
       setSel(Object.fromEntries(gara.righe.map(({ l: x }) => [x.id, !pubRef.current.caricati?.[x.id]])))      // i già caricati partono esclusi
       setD({ av: a.data, gara, lotti: (l.data || []).map(x => ({ ...x, articolo_ids: (x.lotti_articoli || []).map(y => y.articolo_id) })), articoli: r.data || [] })
@@ -239,6 +262,8 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica, onAg
     if (stessoPdf) await salva(p => ({ ...p, avviso: { ...p.avviso, chiave: nuova } }))
     pronti.current = null; setD(x => ({ ...x, av, gara })); setBozza(null); onAggiornato?.()
   })
+  // Proposta automatica, sostituita da ciò che si scrive a mano
+  const seoLotto = (r) => { const t = testi[r.l.id], a = testiSeo({ titolo: t.titolo, arts: r.arts, base: r.base, e, proc }); return { titolo: t.seoTitolo ?? a.titolo, desc: t.seoDesc ?? a.desc } }
   const testoLotto = (r) => descrizioneLotto({ titolo: testi[r.l.id].titolo.trim(), lotto: r.l, arts: r.arts, e: { ...e, rilancio: r.rilancio }, base: r.base, minima: r.minima })
 
   // Cosa manca nell'avviso (si corregge lì) e cosa manca qui
@@ -293,7 +318,7 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica, onAg
         prolungamento: numIt(e.prolungamento), inizio: dt(e.inizio), fine: dt(e.fine), termineCauzione: dt(e.termineCauzione),
         immobile: d.av.tipo_bene === 'immobile' || r.arts.some(a => (a.tipologia_siecic || '').includes('IMMOBILE')), modello: r.arts.length === 1 ? r.arts[0].modello || '' : '', nFoto: report[r.l.id].foto,
         allegati: ['Avviso', 'Report', ...(pub.altri || []).map(f => f.nome)], proc: datiProc, procedura: `${fmtTipo(proc.tipo)} ${numero} ${proc.nome || ''}`,
-        descBreve: `<p><strong>${esc(titolo)}</strong><br />${e.esperimento}° esperimento di vendita</p>`, desc: testoLotto(r),
+        descBreve: `<p><strong>${esc(titolo)}</strong><br />${e.esperimento}° esperimento di vendita</p>`, desc: testoLotto(r), seoTitolo: (seo => pulisciSeo(seo.titolo).slice(0, 128))(seoLotto(r)), seoDesc: (seo => pulisciSeo(seo.desc).slice(0, 255))(seoLotto(r)),
       }
     })
     finestra.current.postMessage({ tipo: 'ip-amag-lotti', giro: giro.current, lotti: pronti.current }, url.origin)      // se il riquadro era già in attesa
@@ -381,7 +406,10 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica, onAg
             <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontWeight: 600, fontSize: 14, marginBottom: 6, cursor: 'pointer' }}><input type="checkbox" checked={!!sel[id]} onChange={ev => { const v = ev.target.checked; scegli((x, era) => x === id ? v : era) }} style={{ marginTop: 3 }} /><span>Lotto {r.l.numero}{r.l.nome ? ' · ' + r.l.nome : ''} · base € {isNaN(r.base) ? '\u2014' : it(r.base)} · minima € {isNaN(r.minima) ? '\u2014' : it(r.minima)} · rilancio € {isNaN(r.rilancio) ? '\u2014' : it(r.rilancio)}</span></label>
             <div style={{ fontSize: 13, color: f ? 'var(--accent-g)' : 'var(--text2)', marginBottom: 8 }}>{f ? `Caricato il ${quando(f.quando)}: articolo ${f.articolo}, asta ${f.asta}. Attivali su astemagazine dopo il controllo.` : 'Da caricare su astemagazine.'}</div>
             {sel[id] && <><div className="form-grid"><Campo full label={`Titolo lotto ${r.l.numero}`} value={t.titolo} onChange={cambiaTesto(id, 'titolo')} />
-              <Campo label={`Codice lotto ${r.l.numero}`} value={t.codice} onChange={cambiaTesto(id, 'codice')} aiuto="Per un nuovo esperimento lascia lo stesso codice: l'articolo viene aggiornato, non duplicato." /></div>
+              <Campo label={`Codice lotto ${r.l.numero}`} value={t.codice} onChange={cambiaTesto(id, 'codice')} aiuto="Per un nuovo esperimento lascia lo stesso codice: l'articolo viene aggiornato, non duplicato." />
+              <Campo full label={`Titolo per Google lotto ${r.l.numero}`} value={seoLotto(r).titolo} onChange={cambiaTesto(id, 'seoTitolo')} aiuto={`${seoLotto(r).titolo.length} caratteri, consigliati fino a ${SEO_TITOLO}`} />
+              <Campo full label={`Descrizione per Google lotto ${r.l.numero}`} value={seoLotto(r).desc} onChange={cambiaTesto(id, 'seoDesc')} aiuto={`${seoLotto(r).desc.length} caratteri, consigliati fino a ${SEO_DESC}`} /></div>
+            {(t.seoTitolo !== undefined || t.seoDesc !== undefined) && <button type="button" className="btn btn-ghost btn-sm" onClick={() => { pronti.current = null; setTesti(x => { const { seoTitolo: _a, seoDesc: _b, ...y } = x[id]; return { ...x, [id]: y } }) }}>Ripristina i testi proposti per Google</button>}{' '}
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAnteprima(a => a === id ? null : id)}>{anteprima === id ? 'Nascondi testo' : 'Vedi testo'}</button>{' '}
             {rep && <button type="button" className="btn btn-ghost btn-sm" onClick={() => vedi(rep.percorso)}>Vedi report fotografico ({rep.foto} foto)</button>}
             {rep?.mancanti > 0 && <div style={{ fontSize: 13, color: 'var(--accent-y)', marginTop: 6 }}>{rep.mancanti} foto non lette: riapri questa finestra per riprovare.</div>}
