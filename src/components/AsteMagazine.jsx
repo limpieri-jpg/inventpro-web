@@ -26,10 +26,14 @@ export const unisci = (data, ora) => data ? `${String(data).slice(0, 10)}T${(ora
 
 const codiceProc = (p) => [(fmtTipo(p.tipo).match(/\b[A-Za-z]/g) || ['P']).join('').toUpperCase() + (p.num || ''), (p.anno || '').toString().replace(/[^\d]+/g, '-'), (p.tribunale || '').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase()].filter(Boolean).join('-')
 
-export function descrizioneLotto({ titolo, lotto, arts, e, base, minima }) {
-  const voci = arts.map((a, i) => `${i + 1}. ${Number(a.qta) > 1 ? a.qta + ' x ' : ''}${esc([a.desc_breve, [a.marca, a.modello].filter(Boolean).join(' ')].filter(Boolean).join(' - '))}`)
-  return `<p><strong>${esc(titolo)}</strong><br />${esc(lotto.descrizione || '').replace(/\n/g, '<br />')}${lotto.descrizione ? '<br />' : ''}I beni vengono venduti nello stato di fatto e di diritto in cui si trovano.<br /><br />`
-    + (voci.length ? `Composizione del lotto: <br />${voci.join('<br />')}<br /><br />` : '')
+// Parte descrittiva del lotto, in testo semplice: è quella che si può riscrivere a mano
+export function corpoLotto({ lotto, arts }) {
+  const voci = arts.map((a, i) => `${i + 1}. ${Number(a.qta) > 1 ? a.qta + ' x ' : ''}${[a.desc_breve, [a.marca, a.modello].filter(Boolean).join(' ')].filter(Boolean).join(' - ')}`)
+  return [lotto.descrizione, 'I beni vengono venduti nello stato di fatto e di diritto in cui si trovano.', ...(voci.length ? ['', 'Composizione del lotto:', ...voci] : [])].filter(x => x != null && (x || voci.length)).join('\n').trim()
+}
+// Le condizioni di vendita seguono sempre i dati della gara, così non si discostano dall'avviso
+export function descrizioneLotto({ titolo, corpo, e, base, minima }) {
+  return `<p><strong>${esc(titolo)}</strong><br />${corpo.trim() ? esc(corpo.trim()).replace(/\r?\n/g, '<br />') + '<br /><br />' : ''}`
     + `ESPERIMENTO DI VENDITA: ${e.esperimento}°<br />PREZZO BASE: Euro ${it(base)} OLTRE IVA SE DOVUTA E ONERI DI LEGGE <br />OFFERTA MINIMA AMMISSIBILE: Euro ${it(minima)} OLTRE IVA SE DOVUTA E ONERI DI LEGGE <br />`
     + `RILANCI MINIMI in caso di GARA: Euro ${it(numIt(e.rilancio))} <br />DEPOSITO CAUZIONALE: ${pct(numIt(e.cauzione))}% del prezzo offerto <br />DIRITTI D'ASTA: ${pct(numIt(e.commissione))}% oltre IVA al 22%, da calcolarsi sul prezzo di aggiudicazione</p>`
 }
@@ -145,6 +149,7 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica, onAg
         return [x.id, { codice: s?.codice || `${base}-L${x.numero}`.slice(0, 32), titolo: s?.titolo || `LOTTO ${x.numero}: ${x.nome || arts[0]?.desc_breve || 'BENI MOBILI'}`.toUpperCase().slice(0, 120),
           // la descrizione riporta prezzo e scadenza: quella scritta a mano vale solo per questo esperimento
           ...(pubRef.current.testi?.[x.id]?.quantita !== undefined ? { quantita: pubRef.current.testi[x.id].quantita } : {}),
+          ...(s?.descrizione !== undefined ? { descrizione: s.descrizione } : {}),
           ...(s?.seoTitolo !== undefined ? { seoTitolo: s.seoTitolo } : {}), ...(pubRef.current.testi?.[x.id]?.seoDesc !== undefined ? { seoDesc: pubRef.current.testi[x.id].seoDesc } : {}) }]
       })))
       setSel(Object.fromEntries(gara.righe.map(({ l: x }) => [x.id, !pubRef.current.caricati?.[x.id]])))      // i già caricati partono esclusi
@@ -267,7 +272,8 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica, onAg
   const qtaLotto = (r) => testi[r.l.id].quantita ?? String(Math.max(1, Math.round(r.arts.reduce((s, a) => s + (Number(a.qta) || 1), 0))))
   // Proposta automatica, sostituita da ciò che si scrive a mano
   const seoLotto = (r) => { const t = testi[r.l.id], a = testiSeo({ titolo: t.titolo, arts: r.arts, base: r.base, e, proc }); return { titolo: t.seoTitolo ?? a.titolo, desc: t.seoDesc ?? a.desc } }
-  const testoLotto = (r) => descrizioneLotto({ titolo: testi[r.l.id].titolo.trim(), lotto: r.l, arts: r.arts, e: { ...e, rilancio: r.rilancio }, base: r.base, minima: r.minima })
+  const corpoDi = (r) => testi[r.l.id].descrizione ?? corpoLotto({ lotto: r.l, arts: r.arts })
+  const testoLotto = (r) => descrizioneLotto({ titolo: testi[r.l.id].titolo.trim(), corpo: corpoDi(r), e: { ...e, rilancio: r.rilancio }, base: r.base, minima: r.minima })
 
   // Cosa manca nell'avviso (si corregge lì) e cosa manca qui
   const mancaAvviso = () => {
@@ -332,7 +338,9 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica, onAg
   // Dialogo con la scheda di astemagazine: si risponde solo a quel sito
   useEffect(() => {
     const ascolta = async (ev) => {
-      if (!SITI.includes(ev.origin) || !ev.data || !finestra.current || ev.source !== finestra.current || !pronti.current) return
+      if (!SITI.includes(ev.origin) || !ev.data || !finestra.current || ev.source !== finestra.current) return
+      // Testi cambiati dopo l'invio: meglio dirlo subito che caricare dati vecchi
+      if (!pronti.current) { if (ev.data.tipo === 'ip-amag-chiedi-foto') ev.source.postMessage({ tipo: 'ip-amag-foto', id: ev.data.id, errore: 'hai modificato i dati in InventPro dopo l\'invio: torna lì e premi di nuovo "Carica su AsteMagazine"', foto: [], allegati: [] }, ev.origin); if (ev.data.tipo !== 'ip-amag-fatto') return }
       const rispondi = (m) => ev.source.postMessage(m, ev.origin), m = ev.data
       if (m.tipo === 'ip-amag-pronto') { rispondi({ tipo: 'ip-amag-lotti', giro: giro.current, lotti: pronti.current }); setStato('Lotti inviati ad astemagazine: prosegui in quella scheda e lascia aperta questa finestra.') }
       if (m.tipo === 'ip-amag-chiedi-foto') {
@@ -412,10 +420,14 @@ export default function AsteMagazine({ avvisoId, proc, onClose, onModifica, onAg
             {sel[id] && <><div className="form-grid"><Campo full label={`Titolo lotto ${r.l.numero}`} value={t.titolo} onChange={cambiaTesto(id, 'titolo')} />
               <Campo label={`Codice lotto ${r.l.numero}`} value={t.codice} onChange={cambiaTesto(id, 'codice')} aiuto="Per un nuovo esperimento lascia lo stesso codice: l'articolo viene aggiornato, non duplicato." />
               <Campo label={`Quantità lotto ${r.l.numero}`} type="number" value={qtaLotto(r)} onChange={cambiaTesto(id, 'quantita')} aiuto="Somma delle quantità degli articoli del lotto." />
+              <div className="form-col-full form-group"><label className="form-label">Descrizione lotto {r.l.numero}</label>
+                <textarea className="form-input" style={{ resize: 'vertical', lineHeight: 1.45 }} rows={Math.min(14, Math.max(5, corpoDi(r).split('\n').length + 1))} aria-label={`Descrizione lotto ${r.l.numero}`} value={corpoDi(r)} onChange={ev => cambiaTesto(id, 'descrizione')(ev.target.value)} />
+                <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 4 }}>Vale solo per AsteMagazine, l'avviso in Word non cambia. Esperimento, prezzi, rilancio, cauzione e diritti d'asta si aggiungono da soli sotto.</div>
+                {t.descrizione !== undefined && <button type="button" className="btn btn-ghost btn-sm" style={{ marginTop: 6 }} onClick={() => { pronti.current = null; setTesti(x => { const { descrizione: _d, ...y } = x[id]; return { ...x, [id]: y } }) }}>Ripristina la descrizione automatica</button>}</div>
               <Campo full label={`Titolo per Google lotto ${r.l.numero}`} value={seoLotto(r).titolo} onChange={cambiaTesto(id, 'seoTitolo')} aiuto={`${seoLotto(r).titolo.length} caratteri, consigliati fino a ${SEO_TITOLO}`} />
               <Campo full label={`Descrizione per Google lotto ${r.l.numero}`} value={seoLotto(r).desc} onChange={cambiaTesto(id, 'seoDesc')} aiuto={`${seoLotto(r).desc.length} caratteri, consigliati fino a ${SEO_DESC}`} /></div>
             {(t.seoTitolo !== undefined || t.seoDesc !== undefined) && <button type="button" className="btn btn-ghost btn-sm" onClick={() => { pronti.current = null; setTesti(x => { const { seoTitolo: _a, seoDesc: _b, ...y } = x[id]; return { ...x, [id]: y } }) }}>Ripristina i testi proposti per Google</button>}{' '}
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAnteprima(a => a === id ? null : id)}>{anteprima === id ? 'Nascondi testo' : 'Vedi testo'}</button>{' '}
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAnteprima(a => a === id ? null : id)}>{anteprima === id ? 'Nascondi anteprima' : 'Vedi anteprima del testo completo'}</button>{' '}
             {rep && <button type="button" className="btn btn-ghost btn-sm" onClick={() => vedi(rep.percorso)}>Vedi report fotografico ({rep.foto} foto)</button>}
             {rep?.mancanti > 0 && <div style={{ fontSize: 13, color: 'var(--accent-y)', marginTop: 6 }}>{rep.mancanti} foto non lette: riapri questa finestra per riprovare.</div>}
             {anteprima === id && <div style={{ background: '#fff', color: '#222', padding: 14, borderRadius: 8, marginTop: 8, fontSize: 13 }} dangerouslySetInnerHTML={{ __html: testoLotto(r) }} />}</>}
