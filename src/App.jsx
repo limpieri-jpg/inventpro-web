@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { logAttivita } from './lib/log'
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom'
-import { supabase } from './lib/supabase'
+import { supabase, linkReset } from './lib/supabase'
 import { useStore } from './store/useStore'
 import { Sidebar, Toast } from './components/layout'
 
@@ -22,17 +22,18 @@ import Documenti from './pages/Documenti'
 function PasswordChangeBanner() {
   const { profile, notify, fetchProfile } = useStore()
   const [show, setShow]     = useState(false)
+  const [reset, setReset]   = useState(linkReset.attivo)      // arrivato dal link di reset: vale per tutti, amministratori compresi
   const [pwd, setPwd]       = useState('')
   const [pwd2, setPwd2]     = useState('')
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    if (profile && profile.is_admin === false && !profile.password_changed) {
+    if (profile && (reset || (profile.is_admin === false && !profile.password_changed))) {
       setShow(true)
     } else if (profile) {
       setShow(false)
     }
-  }, [profile])
+  }, [profile, reset])
 
   if (!profile || !show) return null
 
@@ -43,6 +44,8 @@ function PasswordChangeBanner() {
     try {
       const { error } = await supabase.auth.updateUser({ password: pwd })
       if (error) throw error
+      linkReset.attivo = false
+      setReset(false)
       await supabase.from('profiles').update({ password_changed: true }).eq('id', profile.id)
       await fetchProfile(profile.id)
       notify('Password aggiornata con successo!', 'ok', 5000)
@@ -69,7 +72,7 @@ function PasswordChangeBanner() {
           <div style={{fontSize:48,marginBottom:12}}>🔐</div>
           <div style={{fontSize:18,fontWeight:700,marginBottom:6}}>Imposta la tua password</div>
           <div style={{fontSize:13,color:'var(--text2)',lineHeight:1.6}}>
-            Stai usando la password temporanea.<br/>
+            {reset ? 'Hai chiesto di reimpostare la password.' : 'Stai usando la password temporanea.'}<br/>
             Per la sicurezza del tuo account, scegli una password personale.
           </div>
         </div>
@@ -96,14 +99,14 @@ function PasswordChangeBanner() {
             style={{width:'100%',padding:'12px',fontSize:14}}>
             {saving ? 'Salvataggio…' : '✓ Salva nuova password'}
           </button>
-          <button className="btn btn-ghost" onClick={() => setShow(false)}
+          <button className="btn btn-ghost" onClick={() => { linkReset.attivo = false; setReset(false); setShow(false) }}
             style={{width:'100%',fontSize:12,color:'var(--text3)'}}>
-            Ricordamelo al prossimo accesso
+            {reset ? 'Tieni la password di prima' : 'Ricordamelo al prossimo accesso'}
           </button>
         </div>
 
         <div style={{fontSize:11,color:'var(--text3)',textAlign:'center'}}>
-          Questo avviso apparirà ad ogni accesso finché non cambi la password.
+          {reset ? 'Il link vale una volta sola.' : 'Questo avviso apparirà ad ogni accesso finché non cambi la password.'}
         </div>
       </div>
     </div>
@@ -136,10 +139,11 @@ function ProtectedRoute({ children }) {
 }
 
 export default function App() {
-  const { setUser, setProfile, setLoading, fetchProfile } = useStore()
+  const { setUser, setProfile, setLoading, fetchProfile, notify } = useStore()
   const navigate = useNavigate()
 
   useEffect(() => {
+    if (linkReset.scaduto) { linkReset.scaduto = false; notify('Il link non è più valido: è scaduto o è già stato usato. Fattene inviare un altro.', 'warn', 12000) }
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session?.user) {
         setUser(session.user)

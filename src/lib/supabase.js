@@ -7,4 +7,8 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
   console.error('⚠️ Variabili Supabase mancanti nel file .env.local')
 }
 
+// Arrivo dal link della mail di reset: va letto qui, perché il client Supabase svuota subito l'indirizzo
+const daLink = new URLSearchParams(window.location.hash.slice(1))
+export const linkReset = { attivo: daLink.get('type') === 'recovery' && !!daLink.get('access_token'), scaduto: !!daLink.get('error_code') || !!daLink.get('error') }
+
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
