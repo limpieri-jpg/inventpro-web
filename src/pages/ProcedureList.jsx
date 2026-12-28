@@ -5,6 +5,7 @@ import { Topbar, Spinner, Empty, Modal } from '../components/layout'
 import { Plus, Search, Filter } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { fmtTipo } from '../lib/tipo'
+import { trovaProcedura } from '../lib/cerca'
 
 function fmtEur(n) {
   if (n === null || n === undefined || n === '') return '—'
@@ -249,7 +250,7 @@ function ProcForm({ proc, onSave, onClose }) {
 export default function ProcedureList() {
   const { setCurrentProc, notify, profile } = useStore()
   const navigate = useNavigate()
-  const [procedure, setProcedure] = useState([])
+  const [tutte, setTutte] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
@@ -261,23 +262,20 @@ export default function ProcedureList() {
     setLoading(true)
     try {
       // Usa RPC SECURITY DEFINER — gestisce il filtro per admin/utente lato DB
-      let { data, error } = await supabase.rpc('get_procedure_visibili')
+      const { data, error } = await supabase.rpc('get_procedure_visibili')
       if (error) throw error
 
-      // Filtri client-side
-      if (statusFilter) data = (data||[]).filter(p => p.status === statusFilter)
-      if (search) data = (data||[]).filter(p => p.nome?.toLowerCase().includes(search.toLowerCase()))
-
-      setProcedure(data || [])
+      setTutte(data || [])
     } catch (e) {
       notify('Errore caricamento: ' + e.message, 'err')
     } finally {
       setLoading(false)
     }
-  }, [search, statusFilter])
+  }, [])
 
   useEffect(() => { load() }, [load])
 
+  const procedure = tutte.filter(p => (!statusFilter || p.status === statusFilter) && trovaProcedura(p, search))
   const paginated = procedure.slice(page * PER_PAGE, (page + 1) * PER_PAGE)
   const totalPages = Math.ceil(procedure.length / PER_PAGE)
 
@@ -285,7 +283,7 @@ export default function ProcedureList() {
     <>
       <Topbar
         title="Procedure"
-        subtitle={`${procedure.length} procedure trovate`}
+        subtitle={procedure.length === 1 ? '1 procedura trovata' : `${procedure.length} procedure trovate`}
         actions={
           profile?.is_admin !== false ? <button className="btn btn-primary btn-sm" onClick={() => setShowForm(true)}>
             <Plus size={14} /> Nuova procedura
@@ -296,10 +294,10 @@ export default function ProcedureList() {
 
         {/* Filtri */}
         <div className="filter-bar">
-          <div style={{ position: 'relative', flex: 1, maxWidth: 300 }}>
+          <div style={{ position: 'relative', flex: 1, maxWidth: 340 }}>
             <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text3)' }} />
             <input
-              className="form-input" placeholder="Cerca procedura…"
+              className="form-input" placeholder="Cerca per nome o numero (es. 36/2026)"
               style={{ paddingLeft: 32 }}
               value={search} onChange={e => { setSearch(e.target.value); setPage(0) }}
             />
