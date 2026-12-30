@@ -9,6 +9,8 @@ import { Plus, Search, X, Trash2, Camera, FileDown, Sparkles, AlertTriangle } fr
 import * as XLSX from 'xlsx'
 import { firmaFoto, urlFirmato } from '../lib/foto'
 import { scaricaVerbaleRitiro } from '../lib/verbaleRitiro'
+import { codiceDaGenerare, codiciAmmessi, leggiCodice } from '../lib/siecic'
+import CaricaFotoMultiplo from '../components/CaricaFotoMultiplo'
 
 function fmtEur(n) { return n ? '€ ' + Number(n).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—' }
 
@@ -538,80 +540,6 @@ Rispondi SOLO con JSON valido (no markdown, no commenti):
 
 
 
-// Mappa codici SIECIC ufficiali Ministero della Giustizia - D.G.S.I.A.
-// Specifiche di interoperabilità PCT Esecuzioni Civili v2.6.1
-const CODICI_SIECIC = {
-  'BENE MOBILE': {
-    // Macchinari
-    'Macchinari industriali': '117',      // Macchinari, impianti ed attrezzature per l'edilizia (generico macchinari)
-    'Attrezzature':           '202',      // Attrezzature ed utensili
-    'Impianti':               '117.A10', // Quadri elettrici / impianti generici
-    // Arredi
-    'Arredi':                 '702',      // Arredi da ufficio e varie
-    // Informatica / Elettronica
-    'Informatica':            '500.9',   // Personal computer da tavolo
-    'Elettronica':            '500',     // Macchine ed attrezzature per l'ufficio
-    // Veicoli (mobili non registrati — es. carrelli, muletti non targati)
-    'Veicoli':                '301',     // Macchine operatrici targate (generico)
-    // Materie prime / merci
-    'Materie prime':          '201',     // Materie prime e prodotti
-    // Altro
-    'Altro':                  '702.999', // Varie
-    'default':                '702.999'
-  },
-  'BENE MOBILE REGISTRATO': {
-    'Autovettura':  '401.8',   // Autovetture a benzina (generico autovettura)
-    'Autocarro':    '401.4',   // Autocarri > 80 Ql (generico autocarro)
-    'Motoveicolo':  '401.12',  // Motociclette
-    'Natante':      '402.2',   // Imbarcazione a motore
-    'Aeromobile':   '13',      // Aereomobile (codice esecuzioni individuali)
-    'Altro':        '401.999',
-    'default':      '401.999'
-  },
-  'BENE IMMOBILE': {
-    'Fabbricato civile':       '30',  // immobile (codice generico PCT)
-    'Fabbricato industriale':  '30',
-    'Terreno':                 '30',
-    'Altro':                   '30',
-    'default':                 '30'
-  },
-  'CREDITO': {
-    'Credito commerciale':    '23',  // Credito unitario
-    'Credito tributario':     '23',
-    'Credito da revocatoria': '24',  // Credito periodico
-    'Altro':                  '23',
-    'default':                '23'
-  },
-  'PARTECIPAZIONE': {
-    'Quota SRL': '7',   // Titoli (Azioni, BOT, CCT etc)
-    'Azioni':    '7',
-    'Altro':     '7',
-    'default':   '7'
-  },
-  'BENE IMMATERIALE': {
-    'Marchio':     '18',  // Marchio
-    'Brevetto':    '19',  // Brevetto
-    'Software':    '500.9',
-    'Avviamento':  '26',  // Bene generico
-    'Altro':       '26',
-    'default':     '26'
-  },
-  "AZIENDA/RAMO D'AZIENDA": {
-    "Azienda intera":   '0',  // Compendio pignorato
-    "Ramo d'azienda":   '0',
-    'default':          '0'
-  },
-  'ALTRO': {
-    'Altro':   '26',  // Bene generico
-    'default': '26'
-  }
-}
-
-const getCodSiecic = (tipologia, sottocategoria) => {
-  const map = CODICI_SIECIC[tipologia] || CODICI_SIECIC['ALTRO']
-  return map[sottocategoria] || map['default'] || '26'
-}
-
 export default function Inventario() {
   const { currentProc, notify, profile } = useStore()
   const isAdmin = profile?.is_admin
@@ -627,6 +555,7 @@ export default function Inventario() {
   const [showReportModal, setShowReportModal] = useState(false)
   const [decurtazione, setDecurtazione] = useState('15')   // % prudenziale del report estimativo, come nella relazione di stima
   const [genSiecic, setGenSiecic] = useState(false)
+  const [showFotoMultiplo, setShowFotoMultiplo] = useState(false)
   const [dataDeposito, setDataDeposito] = useState('')
   const [exportingFallco, setExportingFallco] = useState(false)
   const PER_PAGE = 25
@@ -672,10 +601,14 @@ export default function Inventario() {
   const generaCodiciSiecic = async () => {
     setGenSiecic(true)
     try {
-      const { data: arts } = await supabase.from('articoli')
+      const { data: tutti, error } = await supabase.from('articoli')
         .select('id, tipologia_siecic, sottocategoria, desc_breve, codice_siecic')
         .eq('proc_id', currentProc.id)
-      if (!arts?.length) { notify('Nessun articolo trovato', 'ok'); setGenSiecic(false); return }
+      if (error) throw error
+      if (!tutti?.length) { notify('Nessun articolo trovato', 'ok'); return }
+      // Solo i codici mancanti: quelli già presenti (anche corretti a mano) restano come sono
+      const arts = tutti.filter(a => codiceDaGenerare(a.codice_siecic))
+      if (!arts.length) { notify('Tutti gli articoli hanno già un codice SIECIC', 'ok'); return }
 
       const SIECIC_SYSTEM = `Sei un esperto di procedure concorsuali italiane. Devi assegnare il codice SIECIC corretto (Ministero della Giustizia D.G.S.I.A. v2.6.1) per beni di procedure concorsuali.
 
@@ -684,21 +617,22 @@ CODICI DISPONIBILI (usa SOLO questi):
 
 Rispondi SOLO con il codice, nessun altro testo.`
 
+      const ammessi = codiciAmmessi(SIECIC_SYSTEM)
       let ok = 0
+      const daFare = []
       for (const a of arts) {
         try {
           const userMsg = `${SIECIC_SYSTEM}\n\nTipologia: ${a.tipologia_siecic}\nSottocategoria: ${a.sottocategoria}\nDescrizione: ${a.desc_breve || '(non disponibile)'}\n\nCodice SIECIC?`
-          const testo = await callAI({ messages: [{ role: 'user', content: userMsg }], max_tokens: 20 })
-          const cod = testo?.trim() || getCodSiecic(a.tipologia_siecic, a.sottocategoria)
-          await supabase.from('articoli').update({ codice_siecic: cod }).eq('id', a.id)
+          const testo = await callAI({ messages: [{ role: 'user', content: userMsg }], max_tokens: 300 })
+          const cod = leggiCodice(testo, ammessi)
+          if (!cod) throw new Error('codice non riconosciuto')
+          const { error: errSalva } = await supabase.from('articoli').update({ codice_siecic: cod }).eq('id', a.id)
+          if (errSalva) throw errSalva
           ok++
-        } catch {
-          const cod = getCodSiecic(a.tipologia_siecic, a.sottocategoria)
-          await supabase.from('articoli').update({ codice_siecic: cod }).eq('id', a.id)
-          ok++
-        }
+        } catch { daFare.push(a.desc_breve || '(senza descrizione)') }
       }
-      notify(`✅ Codici SIECIC assegnati a ${ok} articoli`, 'ok', 5000)
+      if (daFare.length) notify(`Codici SIECIC assegnati: ${ok}. Da inserire a mano: ${daFare.slice(0, 5).join('; ')}${daFare.length > 5 ? ` e altri ${daFare.length - 5}` : ''}`, 'warn', 12000)
+      else notify(`✅ Codici SIECIC assegnati a ${ok} articoli`, 'ok', 5000)
       loadArticoli()
     } catch(e) { notify('Errore: ' + e.message, 'err') }
     finally { setGenSiecic(false) }
@@ -907,6 +841,9 @@ Rispondi SOLO con il codice, nessun altro testo.`
             {isAdmin && <button className="btn btn-ghost btn-sm" onClick={generaCodiciSiecic} disabled={genSiecic} title="Genera codici SIECIC mancanti">
               {genSiecic ? '⏳' : '🔢'} SIECIC
             </button>}
+            {isAdmin && <button className="btn btn-ghost btn-sm" onClick={() => setShowFotoMultiplo(true)} title="Carica molte foto insieme, abbinate per numero">
+              <Camera size={14} /> Foto in blocco
+            </button>}
             <button className="btn btn-ghost btn-sm" onClick={() => setShowFallcoModal(true)}>
               <FileDown size={14} /> Export FALLCO
             </button>
@@ -1012,6 +949,8 @@ Rispondi SOLO con il codice, nessun altro testo.`
           </div>
         </div>
       </Modal>
+
+      {showFotoMultiplo && <CaricaFotoMultiplo procId={currentProc.id} notify={notify} onFine={loadArticoli} onClose={() => setShowFotoMultiplo(false)} />}
 
       <Modal open={showFallcoModal} onClose={() => setShowFallcoModal(false)} title="Export FALLCO">
         <div style={{ padding: '8px 0' }}>
