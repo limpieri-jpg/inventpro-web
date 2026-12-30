@@ -10,6 +10,8 @@ import * as XLSX from 'xlsx'
 import { firmaFoto, urlFirmato } from '../lib/foto'
 import { scaricaVerbaleRitiro } from '../lib/verbaleRitiro'
 import { codiceDaGenerare, codiciAmmessi, leggiCodice } from '../lib/siecic'
+import { leggiCopertina, salvaCopertina, togliCopertina } from '../lib/copertina'
+import { griglia, isImmobile, pagine } from '../lib/impaginaReport'
 import CaricaFotoMultiplo from '../components/CaricaFotoMultiplo'
 
 function fmtEur(n) { return n ? '€ ' + Number(n).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—' }
@@ -553,6 +555,10 @@ export default function Inventario() {
   const [page, setPage] = useState(0)
   const [showFallcoModal, setShowFallcoModal] = useState(false)
   const [showReportModal, setShowReportModal] = useState(false)
+  const [benReport, setBenReport] = useState('tutti')   // tutti | mobili | immobili
+  const [copertina, setCopertina] = useState(null)
+  const [copRepertorio, setCopRepertorio] = useState(true)
+  const [copOccupata, setCopOccupata] = useState(false)
   const [decurtazione, setDecurtazione] = useState('15')   // % prudenziale del report estimativo, come nella relazione di stima
   const [genSiecic, setGenSiecic] = useState(false)
   const [showFotoMultiplo, setShowFotoMultiplo] = useState(false)
@@ -638,11 +644,35 @@ Rispondi SOLO con il codice, nessun altro testo.`
     finally { setGenSiecic(false) }
   }
 
+  useEffect(() => {
+    if (!showReportModal || !currentProc?.id) return
+    let attivo = true
+    setCopertina(null)
+    leggiCopertina(currentProc.id).then(c => { if (attivo) setCopertina(c) }).catch(() => {})
+    return () => { attivo = false }
+  }, [showReportModal, currentProc?.id])
+
+  const cambiaCopertina = async (azione, messaggio) => {
+    setCopOccupata(true)
+    try { await azione(); setCopertina(await leggiCopertina(currentProc.id)); notify(messaggio, 'ok') }
+    catch (err) { notify('Errore copertina: ' + err.message, 'err') }
+    finally { setCopOccupata(false) }
+  }
+
   const genReport = async (estimativo) => {
+    // La finestra si apre subito, al tocco: dopo le letture dal database i telefoni la bloccherebbero
+    const win = window.open('', '_blank')
+    if (!win) { notify('Abilita i popup per generare il report', 'warn'); return }
+    win.document.write('<p style="font-family:Arial,sans-serif;padding:24px">Preparo il report\u2026</p>')
+    win.document.close()
     try {
-      const { data: tutti, error } = await supabase.from('v_articoli_con_foto').select('*').eq('proc_id', currentProc.id).order('created_at', { ascending: true })
+      const { data: letti, error } = await supabase.from('v_articoli_con_foto').select('*').eq('proc_id', currentProc.id).order('created_at', { ascending: true })
       if (error) throw error
-      if (!tutti.length) { notify('Nessun articolo da esportare', 'warn'); return }
+      const tutti = letti.filter(a => benReport === 'tutti' || isImmobile(a) === (benReport === 'immobili'))
+      if (!tutti.length) { win.close(); notify('Nessun articolo da esportare', 'warn'); return }
+      const conImmobili = tutti.some(isImmobile), conMobili = tutti.some(a => !isImmobile(a))
+      const quali = conImmobili ? (conMobili ? 'beni mobili e immobili' : 'beni immobili') : 'beni mobili'
+      const cop = await leggiCopertina(currentProc.id).catch(() => null)
       // Carica tutte le foto per ogni articolo
       const { data: tutteFoto0 } = await supabase.from('foto').select('articolo_id, url, sort_order').eq('proc_id', currentProc.id).order('sort_order')
       const tutteFoto = await firmaFoto(tutteFoto0 || [])
@@ -663,7 +693,7 @@ Rispondi SOLO con il codice, nessun altro testo.`
       const makeQRUrl = (text) => `https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=${encodeURIComponent((text || 'INV').substring(0, 100))}`
       const proc = currentProc
       const fmtTipo = (t) => (t||'').replace(/_/g,' ').replace(/\b\w/g, l => l.toUpperCase())
-      const titoloDoc = estimativo ? 'Report estimativo' : 'Report fotografico beni mobili'
+      const titoloDoc = (estimativo ? 'Report estimativo ' : 'Report fotografico ') + quali
       const coverTitle = estimativo ? 'REPORT ESTIMATIVO' : 'REPORT FOTOGRAFICO'
       const totVG = tutti.reduce((s, a) => s + (parseFloat(a.val_giud || 0) * parseFloat(a.qta || 1)), 0)
       const fmtEurLocal = (n) => { const parts = parseFloat(n || 0).toFixed(2).split('.'); parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.'); return '€ ' + parts[0] + ',' + parts[1]; }
@@ -672,12 +702,14 @@ Rispondi SOLO con il codice, nessun altro testo.`
       const frontespizio = '<div style="page-break-after:always;min-height:100vh;display:flex;flex-direction:column;padding:50px 60px;background:#fff;box-sizing:border-box">'
         + '<div style="text-align:center;margin-bottom:auto">'
         + '<div style="margin-bottom:24px">' + logoHtml + '</div>'
-        + '<div style="font-size:24px;font-weight:700;color:#1a1a16;letter-spacing:.03em;margin-bottom:28px">' + coverTitle + '</div>'
+        + '<div style="font-size:24px;font-weight:700;color:#1a1a16;letter-spacing:.03em;margin-bottom:28px">' + coverTitle + (conImmobili ? '<div style="font-size:15px;margin-top:6px">' + quali.toUpperCase() + '</div>' : '') + '</div>'
         + '<div style="font-size:17px;color:#333;margin-bottom:8px">' + fmtTipo(proc.tipo) + '</div>'
         + '<div style="font-size:15px;color:#555;margin-bottom:8px">N\u00b0 ' + (proc.num ? proc.num + (proc.anno ? '/' + proc.anno : '') : '') + '</div>'
         + '<div style="font-size:15px;color:#555">Tribunale di ' + (proc.tribunale || '') + '</div>'
         + (proc.nome ? '<div style="font-size:14px;font-weight:600;color:#333;margin-top:6px">' + proc.nome + '</div>' : '')
         + '</div>'
+        + (cop ? '<div style="text-align:center;padding:16px 0"><img src="' + cop.url + '" style="max-width:100%;max-height:150mm">'
+          + (cop.repertorio ? '<div style="font-size:10px;font-style:italic;color:#777;margin-top:4px">Immagine di repertorio</div>' : '') + '</div>' : '')
         + '<div style="text-align:center;margin-top:auto">'
         + (proc.giudice ? '<div style="font-size:14px;color:#333;margin-bottom:8px">Giudice Delegato: ' + proc.giudice + '</div>' : '')
         + (proc.curatore ? '<div style="font-size:14px;color:#333;margin-bottom:8px">Curatore: ' + proc.curatore + '</div>' : '')
@@ -706,7 +738,7 @@ Rispondi SOLO con il codice, nessun altro testo.`
         + (proc.curatore ? 'Curatore: <em>' + proc.curatore + '</em>' : '') + '</div>'
         + '<img src="' + procQR + '" style="width:60px;height:60px">'
         + '</div></div>'
-      const css = '@page{size:A4 portrait;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}*{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,sans-serif;font-size:11px;color:#222;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}.print-bar{position:sticky;top:0;background:#1d4ed8;color:#fff;padding:10px 20px;display:flex;align-items:center;gap:16px;z-index:999}.print-btn{background:#fff;color:#1d4ed8;border:none;padding:8px 18px;border-radius:6px;font-weight:700;cursor:pointer;font-size:13px}.page{width:210mm;min-height:297mm;padding:0;page-break-after:always;break-after:page;display:flex;flex-direction:column}.page:last-child{page-break-after:auto;break-after:auto}.page-inner{flex:1;padding:10mm 12mm 8mm}.page-hdr{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding-bottom:6px;border-bottom:2px solid #2d6a7f;margin-bottom:12px}.page-hdr-info{text-align:right;font-size:9px;line-height:1.7;color:#333}.page-hdr-info b{font-size:11px;color:#000;display:block}.page-ftr{border-top:1px solid #ccc;padding:4px 12mm;font-size:9px;color:#666;display:flex;align-items:center;background:#fff}.card{border:1px solid #aaa;margin-bottom:12px;page-break-inside:avoid;break-inside:avoid}.card-hdr{background:#1a3a5c;color:#fff;display:flex;align-items:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}.card-num{width:36px;min-height:36px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0;background:rgba(255,255,255,.15)}.card-title{font-size:12px;font-weight:700;padding:8px 10px;flex:1}.card-body{width:100%;border-collapse:collapse;padding:6px 12px}.qr-cell{width:80px;vertical-align:top;padding:8px 4px 8px 8px}.meta-cell{vertical-align:top;padding:6px 10px 6px 10px}.meta-tbl{border-collapse:collapse}.lbl{font-weight:700;padding-right:6px;white-space:nowrap;line-height:1.8;vertical-align:top}.photos-wrap{padding:0 12px 10px}.photos-lbl{margin-bottom:4px}.photos-row{display:flex;flex-wrap:wrap;gap:6px}.photo{width:185px;height:138px;object-fit:cover;border:1px solid #ccc}.tot-banner-est{background:#8b1a1a;color:#fff;padding:14px 24px;margin-top:16px;font-size:16px;text-align:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}.tot-tbl{width:100%;border-collapse:collapse;font-size:13px}.tot-tbl td{padding:4px 0;text-align:left}.tot-tbl td:last-child{text-align:right;white-space:nowrap}.tot-fin td{font-size:16px;font-weight:700;border-top:1px solid rgba(255,255,255,.6);padding-top:8px}.tot-banner-est{page-break-inside:avoid;break-inside:avoid}@media print{.no-print{display:none!important}}'
+      const css = '@page{size:A4 portrait;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}*{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,sans-serif;font-size:11px;color:#222;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}.print-bar{position:sticky;top:0;background:#1d4ed8;color:#fff;padding:10px 20px;display:flex;align-items:center;gap:16px;z-index:999}.print-btn{background:#fff;color:#1d4ed8;border:none;padding:8px 18px;border-radius:6px;font-weight:700;cursor:pointer;font-size:13px}.page{width:210mm;min-height:297mm;padding:0;page-break-after:always;break-after:page;display:flex;flex-direction:column}.page:last-child{page-break-after:auto;break-after:auto}.page-inner{flex:1;padding:10mm 12mm 8mm}.page-hdr{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding-bottom:6px;border-bottom:2px solid #2d6a7f;margin-bottom:12px}.page-hdr-info{text-align:right;font-size:9px;line-height:1.7;color:#333}.page-hdr-info b{font-size:11px;color:#000;display:block}.page-ftr{border-top:1px solid #ccc;padding:4px 12mm;font-size:9px;color:#666;display:flex;align-items:center;background:#fff}.card{border:1px solid #aaa;margin-bottom:12px;page-break-inside:avoid;break-inside:avoid}.card-hdr{background:#1a3a5c;color:#fff;display:flex;align-items:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}.card-num{width:36px;min-height:36px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0;background:rgba(255,255,255,.15)}.card-title{font-size:12px;font-weight:700;padding:8px 10px;flex:1}.card-body{width:100%;border-collapse:collapse;padding:6px 12px}.qr-cell{width:80px;vertical-align:top;padding:8px 4px 8px 8px}.meta-cell{vertical-align:top;padding:6px 10px 6px 10px}.meta-tbl{border-collapse:collapse}.lbl{font-weight:700;padding-right:6px;white-space:nowrap;line-height:1.8;vertical-align:top}.photos-wrap{padding:0 12px 10px}.photos-lbl{margin-bottom:4px}.photos-row{display:grid;gap:6px;align-items:start}.photo{display:block;max-width:100%;border:1px solid #ccc}.tot-banner-est{background:#8b1a1a;color:#fff;padding:14px 24px;margin-top:16px;font-size:16px;text-align:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}.tot-tbl{width:100%;border-collapse:collapse;font-size:13px}.tot-tbl td{padding:4px 0;text-align:left}.tot-tbl td:last-child{text-align:right;white-space:nowrap}.tot-fin td{font-size:16px;font-weight:700;border-top:1px solid rgba(255,255,255,.6);padding-top:8px}.tot-banner-est{page-break-inside:avoid;break-inside:avoid}@media print{.no-print{display:none!important}}'
 
       // Header ripetuto su ogni pagina
       const hdrHtml = '<div class="page-hdr"><div>' + logoHtml + '</div>'
@@ -717,7 +749,8 @@ Rispondi SOLO con il codice, nessun altro testo.`
         + '<img src="' + procQR + '" style="width:56px;height:56px">'
         + '</div></div>'
 
-      const totPages = Math.ceil(tutti.length / 2)
+      const gruppi = pagine(tutti.map(a => (fotoPerArticolo[a.id] || []).length))
+      const totPages = gruppi.length
       const ftrHtml = (pageNum) => '<div class="page-ftr"><span style="flex:1;text-align:center">' + footerTxt + '</span><span style="white-space:nowrap">' + pageNum + ' di ' + totPages + '</span></div>'
 
       // Costruisce articoli in pagine da 2
@@ -737,7 +770,7 @@ Rispondi SOLO con il codice, nessun altro testo.`
         const valoreHdr = estimativo ? '<div style="margin-left:auto;font-size:11px;font-weight:700;padding:0 10px;white-space:nowrap">Stima: ' + fmtEurLocal(vg) + '</div>' : ''
         let photosHtml = ''
         const artFotos = fotoPerArticolo[a.id] || (a.foto_url ? [a.foto_url] : [])
-        if (artFotos.length > 0) photosHtml = '<div class="photos-wrap"><div class="photos-lbl"><b>Fotografie:</b></div><div class="photos-row">' + artFotos.map(url => '<img src="' + url + '" class="photo">').join('') + '</div></div>'
+        if (artFotos.length > 0) photosHtml = '<div class="photos-wrap"><div class="photos-lbl"><b>Fotografie:</b></div><div class="photos-row" style="grid-template-columns:repeat(' + griglia(artFotos.length).col + ',1fr)">' + artFotos.map(url => '<img src="' + url + '" class="photo" style="max-height:' + griglia(artFotos.length).h + 'mm">').join('') + '</div></div>'
         return '<div class="card"><div class="card-hdr"><div class="card-num">' + (i + 1) + '</div><div class="card-title">' + (a.desc_breve || 'Articolo ' + (i + 1)) + '</div>' + valoreHdr + '</div>'
           + '<table class="card-body"><tr>'
           + '<td class="qr-cell"><img src="' + artQR + '" style="width:62px;height:62px"></td>'
@@ -746,20 +779,14 @@ Rispondi SOLO con il codice, nessun altro testo.`
           + '</tr></table>' + photosHtml + '</div>'
       })
 
-      // Raggruppa 2 articoli per pagina
-      const contentPages = []
-      for (let i = 0; i < artCards.length; i += 2) {
-        const isLast = i + 2 >= artCards.length
-        contentPages.push('<div class="page"><div class="page-inner">' + hdrHtml + artCards[i] + (artCards[i+1] || '') + (isLast && totBanner ? totBanner : '') + '</div>' + ftrHtml(Math.floor(i/2)+1) + '</div>')
-      }
+      const contentPages = gruppi.map((idx, p) => '<div class="page"><div class="page-inner">' + hdrHtml + idx.map(k => artCards[k]).join('')
+        + (p === gruppi.length - 1 ? totBanner : '') + '</div>' + ftrHtml(p + 1) + '</div>')
 
       const bodyHtml = printBtn + frontespizio + contentPages.join('')
       const html = '<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><title>' + titoloDoc + '</title><style>' + css + '</style></head><body>' + bodyHtml + '</body></html>'
-      const win = window.open('', '_blank')
-      if (win) { win.document.write(html); win.document.close() }
-      else notify('Abilita i popup per generare il report', 'warn')
+      win.document.open(); win.document.write(html); win.document.close()
       setShowReportModal(false)
-    } catch (e) { notify('Errore: ' + e.message, 'err') }
+    } catch (e) { win.close(); notify('Errore: ' + e.message, 'err') }
   }
 
   const exportFallco = async () => {
@@ -926,7 +953,32 @@ Rispondi SOLO con il codice, nessun altro testo.`
 
       <Modal open={showReportModal} onClose={() => setShowReportModal(false)} title="Genera Report PDF">
         <div style={{ padding: '8px 0' }}>
-          <p style={{ fontSize: 13, color: 'var(--text2)', marginBottom: 20 }}>Scegli il tipo di report per i {articoli.length} articoli dell'inventario.</p>
+          <p style={{ fontSize: 13, color: 'var(--text2)', marginBottom: 12 }}>Scegli cosa stampare e la copertina, poi tocca il tipo di report.</p>
+          <div className="form-group">
+            <label className="form-label">Beni da stampare</label>
+            <select className="form-input" value={benReport} onChange={e => setBenReport(e.target.value)}>
+              <option value="tutti">Tutti</option>
+              <option value="mobili">Solo beni mobili</option>
+              <option value="immobili">Solo beni immobili</option>
+            </select>
+          </div>
+          <div className="form-group" style={{ marginBottom: 16 }}>
+            <label className="form-label">Immagine di copertina (vale per questa procedura)</label>
+            {copertina && <img src={copertina.url} alt="Copertina" style={{ display: 'block', maxWidth: '100%', maxHeight: 120, borderRadius: 6, marginBottom: 8 }} />}
+            <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, marginBottom: 8 }}>
+              <input type="checkbox" checked={copRepertorio} onChange={e => setCopRepertorio(e.target.checked)} /> La nuova immagine è di repertorio (scrive la dicitura)
+            </label>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <label className="btn btn-ghost btn-sm" style={{ cursor: 'pointer' }}>
+                <Camera size={13} /> {copOccupata ? 'Attendi…' : copertina ? 'Cambia immagine' : 'Scegli immagine'}
+                <input type="file" accept="image/*" disabled={copOccupata} style={{ display: 'none' }} onChange={e => {
+                  const file = e.target.files[0]; e.target.value = ''
+                  if (file) cambiaCopertina(() => salvaCopertina(currentProc.id, file, copRepertorio), 'Copertina salvata')
+                }} />
+              </label>
+              {copertina && <button className="btn btn-ghost btn-sm" disabled={copOccupata} onClick={() => cambiaCopertina(() => togliCopertina(currentProc.id), 'Copertina tolta')}>Togli</button>}
+            </div>
+          </div>
           <div style={{ display: 'flex', gap: 12, marginBottom: 8 }}>
             <div style={{ flex: 1, border: '1px solid var(--border)', borderRadius: 8, padding: 16, textAlign: 'center', cursor: 'pointer' }} onClick={() => genReport(false)}>
               <div style={{ fontSize: 28, marginBottom: 8 }}>📷</div>
